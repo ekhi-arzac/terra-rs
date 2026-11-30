@@ -647,6 +647,7 @@ pub(super) fn is_solid_floor(tile: Tile) -> bool {
                 | 164
                 | 166..=169
                 | 199
+                | 421..=422
                 | 633
                 | 661
                 | 662,

@@ -116,6 +116,44 @@ fn damp(component: f32) -> f32 {
     if next.abs() < 0.1 { 0. } else { next }
 }
 
+fn belt_speed([x, y]: [f32; 2], tile_at: &mut SampleTile<'_>) -> f32 {
+    // The contact pass uses integer item coordinates and weights each belt by
+    // the width of its contact with the bottom edge.
+    let left = x.trunc();
+    let bottom = y.trunc() + ITEM_SIZE;
+    let row = (bottom / TILE_SIZE).floor() as i16;
+    let offset = bottom - f32::from(row) * TILE_SIZE;
+    let shape = match offset {
+        0. => 0,
+        8. => 0x10,
+        _ => return 0.,
+    };
+    let mut support = 0.;
+    for column in tile_span(left, ITEM_SIZE) {
+        let Some(tile) = tile_at([column, row]) else {
+            continue;
+        };
+        if tile.flags[1] & 0x70 != shape || tile.flags[2] & 4 != 0 {
+            continue;
+        }
+        let direction = match tile.block {
+            Some(421) => 1.,
+            Some(422) => -1.,
+            _ => continue,
+        };
+        let edge = f32::from(column) * TILE_SIZE;
+        let overlap = (left + ITEM_SIZE).min(edge + TILE_SIZE) - left.max(edge);
+        support += direction * overlap;
+    }
+    let speed: f32 = match support.abs() {
+        n if n > 8. => 2.5,
+        n if n > 4. => 1.25,
+        n if n > 0. => 0.75,
+        _ => return 0.,
+    };
+    speed.copysign(support)
+}
+
 pub(super) fn advance(
     item: &mut DroppedItem,
     previous_liquid: &mut Option<Liquid>,
@@ -150,6 +188,12 @@ pub(super) fn advance(
             (vy + gravity).clamp(-TILE_SIZE, fall_limit)
         },
     ];
+    let belt = belt_speed(item.position, tile_at);
+    if belt > 0. && item.velocity[0] < belt {
+        item.velocity[0] = (item.velocity[0] + belt * 0.1).min(belt);
+    } else if belt < 0. && item.velocity[0] > belt {
+        item.velocity[0] = (item.velocity[0] + belt * 0.1).max(belt);
+    }
     for (axis, limit) in limits.into_iter().enumerate() {
         let desired = item.position[axis] + item.velocity[axis];
         let target = desired.clamp(0., limit);
@@ -170,6 +214,25 @@ pub(super) fn advance(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flat_conveyor_contacts_weigh_opposing_belts_and_skip_inactive_cells() {
+        let mut sample = |[x, y]: [i16; 2]| {
+            (y == 5).then_some(Tile {
+                block: Some(if x == 4 { 421 } else { 422 }),
+                flags: [0, 0, if x == 6 { 4 } else { 0 }, 0],
+                ..Tile::default()
+            })
+        };
+        assert_eq!(belt_speed([64., 64.], &mut sample), 2.5);
+        assert_eq!(belt_speed([67.9, 64.], &mut sample), 2.5);
+        assert_eq!(belt_speed([68., 64.], &mut sample), 1.25);
+        assert_eq!(belt_speed([70., 64.], &mut sample), 0.75);
+        assert_eq!(belt_speed([72., 64.], &mut sample), 0.);
+        assert_eq!(belt_speed([74., 64.], &mut sample), -0.75);
+        assert_eq!(belt_speed([80., 63.], &mut sample), 0.);
+        assert_eq!(belt_speed([96., 64.], &mut sample), 0.);
+    }
 
     #[test]
     fn walls_stop_horizontal_motion_and_platforms_stop_only_descending_items() {

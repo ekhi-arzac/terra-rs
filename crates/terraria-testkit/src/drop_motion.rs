@@ -266,7 +266,7 @@ pub(super) async fn run_shaped(
     Ok(())
 }
 
-fn check_settled(log: &[Packet], expected: &[DroppedItem]) -> Result<()> {
+pub(super) fn check_settled(log: &[Packet], expected: &[DroppedItem]) -> Result<()> {
     let mut discrepancies = Vec::new();
     for expected in expected {
         let actual = log.iter().rev().find_map(|packet| match packet {
