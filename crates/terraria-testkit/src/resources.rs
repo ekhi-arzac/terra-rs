@@ -45,7 +45,7 @@ fn matches_edit(frame: &terraria_protocol::Frame, request: &Packet) -> Result<bo
     }
 }
 
-async fn observe_edit(stream: &mut TcpStream, edit: &Packet) -> Result<()> {
+pub(super) async fn observe_edit(stream: &mut TcpStream, edit: &Packet) -> Result<()> {
     loop {
         let frame = read_frame(stream)
             .await?

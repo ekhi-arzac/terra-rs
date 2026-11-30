@@ -77,6 +77,8 @@ The inflated stream starts with i32 X and Y in **tiles**, then i16 width and hei
 
 Three lists follow the last tile. An i16 count precedes each list. A chest or sign entry contains an i16 index, two i16 coordinates and a string. A full tile entity contains a u8 kind, i32 entity ID, two i16 coordinates and type-specific data. Types 0, 2, 9 and 10 carry two extra bytes, types 1, 4, 6 and 8 carry a five-byte item, and type 7 ends after the coordinates. A display doll carries two equipment masks, pose and an extra mask, followed by the selected five-byte items. A hat rack uses one mask for four slots. The decoder checks the tile total, list lengths, inflated size and end of the compressed stream.
 
+During play, packet 13 supplies the position for automatic terrain delivery. The server converts pixel coordinates to tiles, then checks the current section and its eight neighbors. It clips at the world edges, skips sections already queued for this connection and sends packet 9 with the remaining count. Section data follows in ascending X and then ascending Y within each column. Explicit packet 159 still requests one section.
+
 ## Items, chests and resource blocks
 
 | ID | Wire fields and supported behavior |

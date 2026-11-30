@@ -115,7 +115,7 @@ impl Roster {
             } else {
                 world.data.spawn
             };
-            peer.movement = Some(Movement {
+            let movement = Movement {
                 player: spawn.player,
                 flags: [64, 16, 0, 0],
                 selected: peer.movement.map_or(0, |m| m.selected),
@@ -127,7 +127,8 @@ impl Roster {
                 mount: None,
                 return_points: None,
                 camera: None,
-            });
+            };
+            peer.update_movement(Some(world), movement)?;
         }
         self.send(Some(spawn.player), Packet::Spawn(spawn).encode()?);
         Ok(())

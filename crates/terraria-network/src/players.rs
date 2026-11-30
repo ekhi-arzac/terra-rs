@@ -6,6 +6,7 @@ mod locks;
 mod projectiles;
 mod quick_stack;
 mod signs;
+mod streaming;
 mod teams;
 use crate::containers::{ContainerKind, ContainerLayout};
 use crate::doors::{self, Door};
@@ -783,15 +784,13 @@ impl Roster {
                         }
                     }
                     Packet::RequestSection(index) => {
-                        if let Some(world) = &self.world
-                            && world.contains(index)
-                            && !peer.sections.contains(&index)
-                        {
-                            peer.enqueue(Outbound::Section(world.section_snapshot(index)?));
-                            if peer.out.is_some() {
-                                peer.sections.insert(index);
-                            }
+                        if let Some(world) = &self.world {
+                            peer.queue_section(world, index)?;
                         }
+                    }
+                    Packet::Movement(movement) => {
+                        peer.update_movement(self.world.as_deref(), movement)?;
+                        self.send(Some(slot), Packet::Movement(movement).encode()?);
                     }
                     Packet::ChestUpdate {
                         action,
@@ -1278,7 +1277,6 @@ impl Roster {
                             Packet::PlayerZones {
                                 zones, town_npcs, ..
                             } => peer.zones = Some((*zones, *town_npcs)),
-                            Packet::Movement(m) => peer.movement = Some(*m),
                             Packet::Life(v) => {
                                 peer.character.life = Some(*v);
                                 peer.dead = v.current <= 0;

@@ -94,6 +94,10 @@ The offline regression world `fixtures/entry-326.wld` retains the classic world'
 
 On the classic snapshot, release benchmarks measured 11.6 ms to load and index the world, 379 µs to read and compress a spawn section, and 1.91 ms to stage, verify and publish an exact copy. A later run measured 3.5 ns per isolated calendar step and 10.2 ms to build and validate a clock-only checkpoint in memory. The checkpoint measurement includes re-parsing the resulting world. The calendar measurement covers arithmetic alone.
 
+## Exploration and distant edits
+
+The two-player `terraria-testkit exploration ADDR` probe passed against Rust and the installed official 1.4.6.1 server on separate fresh copies of `docs/fixtures/entry-326.wld`. Movement alone streamed nine sections in a new area, three after crossing into the next section column and four at the top left world corner. The status counts and section order matched. One player placed a wall in the newly explored region. A second player received it in their section snapshot, then placed another wall that reached the first player live. Both saved files matched on the two edited tiles after shutdown. Spectator-following terrain delivery remains open.
+
 ## Resource transfer and gameplay saves
 
 Run this mutating scenario on disposable copies of `docs/fixtures/entry-326.wld`. The two coordinates identify the fixture chest, with an empty test cell four tiles right and one up.
