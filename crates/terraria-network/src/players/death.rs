@@ -95,6 +95,7 @@ impl Roster {
         peer.team = spawn.team;
         peer.character.spawn = Some(spawn);
         peer.dead = false;
+        peer.hurt_cooldowns = super::hurt::spawn_protection(spawn.context, peer.pvp_death);
         if let Some(life) = &mut peer.character.life {
             if peer.pvp_death {
                 life.current = life.maximum;

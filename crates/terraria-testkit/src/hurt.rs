@@ -3,10 +3,10 @@ use super::{
     Result,
     peers::{join, join_capturing, observe},
 };
-use std::net::SocketAddr;
+use std::{net::SocketAddr, time::Duration};
 use terraria_network::{read_frame, write_packet};
-use terraria_protocol::{DeathReason, Packet, PlayerHurt, Vitals};
-use tokio::net::TcpStream;
+use terraria_protocol::{DeathReason, Packet, PlayerHurt, Spawn, Vitals};
+use tokio::{io::AsyncWriteExt, net::TcpStream};
 
 async fn check_filtered(
     sender: &mut TcpStream,
@@ -81,12 +81,36 @@ pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<()> 
     }
 
     let hit = Packet::PlayerHurt(pvp);
+    let spawn = Packet::Spawn(Spawn {
+        player: second,
+        point: [-1, -1],
+        respawn_timer: 0,
+        deaths: [0; 2],
+        team: 0,
+        context: 1,
+    });
+    write_packet(&mut b, &spawn).await?;
+    observe(&mut observer, &spawn).await?;
     write_packet(&mut a, &hit).await?;
     observe(&mut b, &hit).await?;
     observe(&mut observer, &hit).await?;
+    drop(observer);
+    let mut observer = join_at_health(addr, password, second, 100).await?;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+
+    // Send both reports in one write so they reach the same immunity window.
+    let frames = hit.encode()?;
+    a.write_all(&[frames.as_ref(), frames.as_ref()].concat())
+        .await?;
+    for _ in 0..2 {
+        observe(&mut b, &hit).await?;
+        observe(&mut observer, &hit).await?;
+    }
+    drop(observer);
+    let mut observer = join_at_health(addr, password, second, 87).await?;
     let life = Packet::Life(Vitals {
         player: second,
-        current: 87,
+        current: 91,
         maximum: 100,
     });
     write_packet(&mut b, &life).await?;
@@ -98,9 +122,30 @@ pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<()> 
         return Err("late join missed the victim's updated health".into());
     }
     println!(
-        "Verified environmental hurt, PvP opt-in, and the victim's health update on a later join."
+        "Verified environmental hurt, PvP opt-in, spawn protection, repeated-hit immunity and late-entry health before and after the victim's upload."
     );
     Ok(())
+}
+
+async fn join_at_health(
+    addr: SocketAddr,
+    password: Option<&str>,
+    player: u8,
+    expected: i16,
+) -> Result<TcpStream> {
+    let mut log = Vec::new();
+    let (socket, _, _, _) = join_capturing(addr, password, &mut log).await?;
+    let health = log.iter().find_map(|packet| match packet {
+        Packet::Life(vitals) if vitals.player == player => Some(vitals.current),
+        _ => None,
+    });
+    if health != Some(expected) {
+        return Err(format!(
+            "late join expected {expected} health for player {player}, got {health:?}"
+        )
+        .into());
+    }
+    Ok(socket)
 }
 
 #[cfg(test)]

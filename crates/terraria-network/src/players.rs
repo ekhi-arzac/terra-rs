@@ -1,6 +1,7 @@
 //! The roster owner serializes membership and player updates. Socket writes never run on it.
 mod construction;
 mod death;
+mod hurt;
 mod locks;
 mod quick_stack;
 mod signs;
@@ -54,6 +55,7 @@ struct Player {
     projectiles: BTreeMap<u16, ProjectileRemove>,
     dead: bool,
     pvp_death: bool,
+    hurt_cooldowns: [u16; 7],
     hostile: bool,
     team: u8,
     zones: Option<([u8; 5], u8)>,
@@ -549,6 +551,11 @@ impl Roster {
         }
     }
     fn simulate_tick(&mut self) -> Result<(), ProtocolError> {
+        for peer in self.peers.values_mut() {
+            for cooldown in &mut peer.hurt_cooldowns {
+                *cooldown = cooldown.saturating_sub(1);
+            }
+        }
         if !self.drops.is_empty()
             && let Some(world) = &self.world
         {
@@ -588,6 +595,10 @@ impl Roster {
                     dead: character.life.is_some_and(|v| v.current <= 0)
                         || character.spawn.is_some_and(|s| s.respawn_timer > 0),
                     pvp_death: false,
+                    hurt_cooldowns: hurt::spawn_protection(
+                        character.spawn.map_or(1, |spawn| spawn.context),
+                        false,
+                    ),
                     hostile: false,
                     character,
                     sections: sent,
@@ -766,18 +777,7 @@ impl Roster {
                         self.send(Some(slot), Packet::ProjectileRemove(projectile).encode()?);
                     }
                     Packet::ProjectileSync(_) | Packet::ProjectileRemove(_) => {}
-                    Packet::PlayerHurt(mut hurt) => {
-                        let hostile = peer.hostile;
-                        if let Some(target) = self.peers.get(&hurt.player)
-                            && (hurt.player == slot || (hostile && target.hostile))
-                        {
-                            if hurt.player != slot {
-                                hurt.reason.player = Some(i16::from(slot));
-                                hurt.pvp = true;
-                            }
-                            self.send(Some(slot), Packet::PlayerHurt(hurt).encode()?);
-                        }
-                    }
+                    Packet::PlayerHurt(hurt) => self.player_hurt(slot, hurt)?,
                     Packet::PlayerDeath(death) => self.player_death(death)?,
                     Packet::Spawn(spawn) => self.respawn(spawn)?,
                     Packet::PlayerTeam { team, .. } => self.change_team(slot, team)?,

@@ -199,7 +199,7 @@ The same three-player `terraria-testkit respawn ADDR` scenario passed on Rust an
 
 ## Player hurt reports
 
-The three-player `terraria-testkit hurt ADDR` probe passed against the installed official 1.4.6.1 server and Rust. It verifies delivery of an environmental hit, suppression of a hit before PvP opt-in, delivery to the target and another observer after both players opt in, and health synchronization to a late joiner after the target uploads its vitals. Rust binds attribution for cross-player reports to the sending connection. Rust uses the victim’s subsequent health upload for its roster. An official-server probe also observed a changed health value before that upload, which remains a difference.
+The three-player `terraria-testkit hurt ADDR` probe passed against the installed official 1.4.6.1 server and Rust. Both relay environmental hurt, suppress cross-player hits before both players opt in, and relay enabled hits to the victim and observers. A late joiner sees 100 life during spawn protection, 87 after two immediate 13-damage reports, and 91 after the victim uploads its vitals. The probe uses an unarmored player in a classic world. Rust binds cross-player hit attribution to the sending socket and applies the interim health calculation to unmounted targets with no functional armor, accessories or buffs outside Journey worlds. Other targets supply updated health through their vitals reports.
 
 ## Client projectile messages
 
