@@ -1,15 +1,16 @@
 //! Fixed-step movement for ordinary drops on terrain and in supported liquids.
+use super::shimmer;
 use crate::terrain::is_solid_floor;
 use terraria_protocol::DroppedItem;
 use terraria_world::{Liquid, Tile};
 
 // WorldItem uses a 16-by-16 collision box independent of the item type.
-const TILE_SIZE: f32 = 16.;
+pub(super) const TILE_SIZE: f32 = 16.;
 const ITEM_SIZE: f32 = 16.;
 const GRAVITY: f32 = 0.1;
 const FALL_LIMIT: f32 = 7.;
 
-type SampleTile<'a> = dyn FnMut([i16; 2]) -> Option<Tile> + 'a;
+pub(super) type SampleTile<'a> = dyn FnMut([i16; 2]) -> Option<Tile> + 'a;
 
 fn tile_span(start: f32, extent: f32) -> std::ops::RangeInclusive<i16> {
     (start / TILE_SIZE).floor() as i16..=((start + extent) / TILE_SIZE).ceil() as i16 - 1
@@ -123,31 +124,27 @@ pub(super) fn advance(
 ) -> bool {
     let limits = world_size.map(|tiles| f32::from(tiles) * TILE_SIZE - ITEM_SIZE);
     let [x, y] = item.position;
-    if !(0.0..=limits[0]).contains(&x)
-        || !(0.0..=limits[1]).contains(&y)
-        || item.shimmer.is_some_and(|(shimmered, _)| shimmered)
-    {
+    if !(0.0..=limits[0]).contains(&x) || !(0.0..=limits[1]).contains(&y) {
         *previous_liquid = None;
         return false;
     }
     let (gravity, fall_limit, drag) = match *previous_liquid {
         Some(Liquid::Water | Liquid::Lava) => (0.08, 5., 0.5),
         Some(Liquid::Honey) => (0.05, 3., 0.25),
+        Some(Liquid::Shimmer) => (0.065, 4., 0.375),
         _ => (GRAVITY, FALL_LIMIT, 0.5),
     };
     let liquid = immersion(item.position, tile_at);
     *previous_liquid = liquid;
-    if liquid == Some(Liquid::Shimmer) {
-        return false;
-    }
-
     let [vx, vy] = item.velocity;
     // Drag scales the displacement from the previous velocity. Solid contacts
     // still use the full newly accelerated velocity to find the support face.
     let wet_step = [vx, vy].map(|speed| speed.clamp(-TILE_SIZE, TILE_SIZE) * drag);
     item.velocity = [
         damp(vx).clamp(-TILE_SIZE, TILE_SIZE),
-        if floats(item.item) {
+        if item.shimmer.is_some_and(|(converted, _)| converted) {
+            shimmer::rise_velocity(*item, liquid, tile_at).clamp(-TILE_SIZE, TILE_SIZE)
+        } else if floats(item.item) {
             damp(vy).clamp(-TILE_SIZE, TILE_SIZE)
         } else {
             (vy + gravity).clamp(-TILE_SIZE, fall_limit)

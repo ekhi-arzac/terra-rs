@@ -102,6 +102,8 @@ The server combines unreserved matching ground stacks for supported materials wi
 
 The server also sends packet 151 when it destroys an eligible unreserved drop in lava. It retires the slot before broadcasting so later join snapshots omit the destroyed stack.
 
+For supported ore transformations, packet 21 updates the existing slot with the new item ID and the same count. Flag bit 2 carries the converted marker and a cooldown starting at 1.0. Entry snapshots use the current position and cooldown. Packet 22 can assign the transformed stack to a nearby player after its cooldown reaches zero.
+
 ## Town NPCs on release 329
 
 | ID | Direction and layout |

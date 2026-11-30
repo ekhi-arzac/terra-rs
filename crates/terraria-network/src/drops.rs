@@ -1,6 +1,7 @@
 //! World item slots live for the lifetime of the simulation, independently of player slots.
 mod merging;
 mod motion;
+mod shimmer;
 use crate::item_rules::burns_in_lava;
 use crate::terrain::LoadedWorld;
 use bytes::{Bytes, BytesMut};
@@ -149,13 +150,25 @@ impl Drops {
             for entry in self.active.values_mut() {
                 let position = entry.item.position;
                 let velocity = entry.item.velocity;
-                let moved = entry.resting_revision != Some(revision)
-                    && motion::advance(
+                let mut moved = false;
+                if entry.resting_revision != Some(revision)
+                    || shimmer::needs_tick(entry.item, entry.immersion)
+                {
+                    if shimmer::update(
+                        &mut entry.item,
+                        entry.immersion,
+                        entry.player == UNOWNED,
+                        tile_at,
+                    ) {
+                        updates.push(Packet::DroppedItem(entry.item));
+                    }
+                    moved = motion::advance(
                         &mut entry.item,
                         &mut entry.immersion,
                         world.data.size,
                         tile_at,
                     );
+                }
                 if entry.immersion == Some(Liquid::Lava)
                     && entry.player == UNOWNED
                     && burns_in_lava(entry.item.item, entry.item.prefix)
@@ -191,11 +204,13 @@ impl Drops {
                 continue;
             }
             let delayed = now < e.delayed_until;
+            let shimmering = e.item.shimmer.is_some_and(|(_, time)| time > 0.);
             let [x, y] = e.item.position;
             let nearest = players
                 .iter()
                 .filter(|(id, _)| {
-                    !delayed || (e.delayed_player != UNOWNED && **id != e.delayed_player)
+                    !shimmering
+                        && (!delayed || (e.delayed_player != UNOWNED && **id != e.delayed_player))
                 })
                 .map(|(&id, p)| (id, (p[0] - x).abs() + (p[1] - y).abs()))
                 .filter(|(_, d)| *d < 1920.0)
