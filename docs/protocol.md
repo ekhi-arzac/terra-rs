@@ -98,6 +98,8 @@ During play, packet 13 supplies the position for automatic terrain delivery. The
 | 69 | Three i16 fields identify the chest index and its tile coordinates. Clients can use index −1 for lookup by coordinates. A server reply also carries the .NET name string. A stock client request may include a cached name. |
 | 85 | Client requests carry an i32 count, that many i16 inventory slots and a category-mode boolean. The server reads the items from the sending player's current inventory. A blocked-chest response carries an i32 count followed by u16 chest indices. Packet 32 carries destination stacks and packet 5 carries the source inventory after the transfer. Equipment flag bit 1 marks a blocked source slot. |
 
+The server combines unreserved matching ground stacks for supported materials within 30 pixels of Manhattan distance. It transfers from higher to lower item slots up to the item’s limit and weights the destination position and velocity by the transferred amount. It sends packet 21 for the destination followed by packet 21 for a remaining source or packet 151 for an emptied one.
+
 ## Town NPCs on release 329
 
 | ID | Direction and layout |

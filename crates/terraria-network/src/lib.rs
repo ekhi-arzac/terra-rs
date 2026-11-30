@@ -4,6 +4,7 @@ pub use admin::{Administration, ConsoleCommand};
 mod containers;
 mod doors;
 mod drops;
+mod item_rules;
 mod platforms;
 mod players;
 use players::{Event, Roster, WorldEntry};

@@ -19,4 +19,4 @@ Linux x86-64 passed the workspace tests, formatting, Clippy with warnings denied
 
 1. Revalidate housing after terrain changes and expand resident state synchronization. Initial town state matched 30 residents in a save with stale open-air housing.
 2. Implement remaining entry modules and spectator-following terrain delivery. Keep the reported reference-only packet counts visible as coverage expands.
-3. Extend the resource loop with liquid and conveyor item movement, broader inventory capacity checks and tree growth. Dry drops settle on flat terrain, half-blocks, slopes and stairs, and resettle after a support is mined or hammered. Nearby quick-stack handles matching types and verified stack limits.
+3. Extend the resource loop with liquid and conveyor item movement, broader inventory capacity checks and tree growth. Dry drops settle on flat terrain, half-blocks, slopes and stairs, and resettle after a support is mined or hammered. Ground stacks and nearby quick-stack share verified limits for common materials. Three-client tests covered ground merges, remainders, reservation separation and pickup.

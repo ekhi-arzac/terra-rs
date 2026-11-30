@@ -1,5 +1,6 @@
 //! Move inventory stacks into matching saved containers under the world edit lock.
 use super::{BTreeMap, BTreeSet, Chest, ChestStack, Containers, LoadedWorld};
+use crate::item_rules::stack_limit;
 use terraria_protocol::Equipment;
 
 const RANGE: f32 = 600.;
@@ -140,10 +141,4 @@ fn empty_slot(chest: &Chest) -> Option<u8> {
         )
         .find_map(|(slot, occupied)| (slot < occupied).then_some(slot))?;
     u8::try_from(next).ok()
-}
-
-fn stack_limit(item: i16) -> Option<i16> {
-    // Common mining and construction resources use the default stack limit.
-    matches!(item, 2 | 3 | 9 | 11..=14 | 133 | 176 | 530 | 538 | 664 | 699..=702 | 849)
-        .then_some(9999)
 }

@@ -122,7 +122,13 @@ The three-player `terraria-testkit drops ADDR` probe passed on Rust and the inst
 
 The four-client `terraria-testkit drops-shaped ADDR` probe also matched the settled positions and zero velocities of seven dry drops on a half-block, all four stone slopes and both stair directions. After one slope became a half-block, the drop settled two pixels lower. A connected Rust observer received the correction, and the next entrant saw the new height on both implementations. Both shutdown saves contained the same hammered half-block and the same cleared tile from the flat-terrain scenario. The comparison ignores the world-file run-length bits when comparing individual tiles.
 
-Create separate fixtures with `terraria-testkit drop-fixture NEW_DIR` and use their `drops.wld` files. The shape probe changes the fixture, so start with a fresh copy for each run. Continuous trajectories on connected ramps, liquid and shimmer movement, stack merging and conveyor motion remain open.
+Create separate fixtures with `terraria-testkit drop-fixture NEW_DIR` and use their `drops.wld` files. The shape probe changes the fixture, so start with a fresh copy for each run. Continuous trajectories on connected ramps, liquid and shimmer movement and conveyor motion remain open.
+
+## Ground stack transfers
+
+The three-client `terraria-testkit stacking ADDR` probe passed against Rust and the installed 1.4.6.1 server. A wood stack of three absorbed nine from 30 pixels away and moved 22.5 pixels toward the source. Two clients received the new stack and the source removal. A stone stack of 9,996 accepted three from a stack of 12 and left nine in the source. The late entrant saw the merged and remaining stacks, two same-type drops separated by 31 pixels and two nearby drops with different pickup reservations. That entrant then saw the merged wood disappear when its newly assigned owner picked it up.
+
+Create isolated worlds with `terraria-testkit stacking-fixture NEW_DIR` and use their `stacking.wld` files. Rust uses the same verified material limits for ground merging and nearby chest quick-stack. The Rust regression also checks prefix and shimmer-state separation and a receiver that can reach another source after moving. Other item families, active shimmer transformations and emergency stacking under slot pressure remain open. Ground drops are session state.
 
 ## Terraria 1.4.6 PC direct-IP
 

@@ -1,4 +1,5 @@
 //! World item slots live for the lifetime of the simulation, independently of player slots.
+mod merging;
 mod motion;
 use crate::terrain::LoadedWorld;
 use bytes::{Bytes, BytesMut};
@@ -138,8 +139,8 @@ impl Drops {
     }
 
     pub fn advance(&mut self, world: &LoadedWorld) -> Vec<Packet> {
+        let mut updates = self.merge_nearby();
         world.with_drop_tiles(|revision, tile_at| {
-            let mut updates = Vec::new();
             for entry in self.active.values_mut() {
                 if entry.resting_revision == Some(revision) {
                     continue;
