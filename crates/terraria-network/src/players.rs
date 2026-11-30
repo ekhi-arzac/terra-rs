@@ -546,6 +546,17 @@ impl Roster {
         }
     }
     fn simulate_tick(&mut self) -> Result<(), ProtocolError> {
+        if !self.drops.is_empty()
+            && let Some(world) = &self.world
+        {
+            let mut positions = BytesMut::new();
+            for item in self.drops.advance(world) {
+                positions.extend_from_slice(&item.encode()?);
+            }
+            if !positions.is_empty() {
+                self.send(None, positions.freeze());
+            }
+        }
         if let Some(world) = &self.world
             && let Some((update, dawn)) = world.advance_time()
         {

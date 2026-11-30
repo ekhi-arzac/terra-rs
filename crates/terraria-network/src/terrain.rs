@@ -230,6 +230,19 @@ impl LoadedWorld {
         self.tile_at(pos, &self.edits.read().unwrap())
     }
 
+    pub(super) fn with_drop_tiles<R>(
+        &self,
+        use_tiles: impl FnOnce(u64, &mut dyn FnMut([i16; 2]) -> Option<Tile>) -> R,
+    ) -> R {
+        let edits = self.edits.read().unwrap();
+        let mut cache = std::collections::HashMap::new();
+        use_tiles(edits.content_revision, &mut |pos| {
+            *cache
+                .entry(pos)
+                .or_insert_with(|| self.tile_at(pos, &edits))
+        })
+    }
+
     fn tile_at(&self, pos: [i16; 2], edits: &WorldEdits) -> Option<Tile> {
         if let Some(edit) = edits
             .tiles

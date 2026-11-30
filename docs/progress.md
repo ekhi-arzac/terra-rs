@@ -19,4 +19,4 @@ Linux x86-64 passed the workspace tests, formatting, Clippy with warnings denied
 
 1. Validate invalidated homes and implement resident movement and other persistent NPC types. The town comparison currently matches the initial state of an official save with 29 residents.
 2. Implement remaining entry modules and requests driven by movement. Keep the reported reference-only packet counts visible as coverage expands.
-3. Extend the resource loop with ground-item physics and inventory capacity checks. Add tree growth.
+3. Extend the resource loop with wet and shaped-terrain item movement, inventory capacity checks and tree growth. Dry drops settle on flat terrain and platforms and resume falling when their support is mined.

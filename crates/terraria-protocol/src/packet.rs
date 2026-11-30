@@ -119,6 +119,10 @@ pub enum Packet {
         style: u8,
     },
     DroppedItem(crate::DroppedItem),
+    ItemPosition {
+        slot: i16,
+        position: [f32; 2],
+    },
     ItemOwner(crate::ItemOwner),
     ReleaseItem {
         slot: i16,
@@ -271,6 +275,7 @@ impl Packet {
             Self::DoorToggle { .. } => 19,
             Self::ObjectPlacement { .. } => 79,
             Self::DroppedItem(_) => 21,
+            Self::ItemPosition { .. } => 160,
             Self::ItemOwner(_) => 22,
             Self::ReleaseItem { .. } => 39,
             Self::RemoveItem(_) => 151,
@@ -536,6 +541,16 @@ impl Packet {
                 player: r.byte()?,
                 npc: r.i16()?,
             },
+            160 if !from_client => {
+                let slot = r.i16()?;
+                if !(0..crate::NEW_ITEM).contains(&slot) {
+                    return Err(Error::Invalid("item position slot"));
+                }
+                Self::ItemPosition {
+                    slot,
+                    position: crate::items::vector(&mut r)?,
+                }
+            }
             52 => Self::TileLock {
                 action: match r.byte()? {
                     1 => LockAction::UnlockChest,
@@ -964,6 +979,15 @@ impl Packet {
             Self::NpcConversation { player, npc } => {
                 out.put_u8(*player);
                 out.put_i16_le(*npc);
+            }
+            Self::ItemPosition { slot, position } => {
+                if !(0..crate::NEW_ITEM).contains(slot) || !position.iter().all(|n| n.is_finite()) {
+                    return Err(Error::Invalid("item position"));
+                }
+                out.put_i16_le(*slot);
+                for coordinate in position {
+                    out.put_f32_le(*coordinate);
+                }
             }
             Self::TileLock { action, position } => {
                 out.put_u8(*action as u8);

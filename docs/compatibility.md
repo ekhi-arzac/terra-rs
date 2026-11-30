@@ -104,7 +104,13 @@ cargo run -p terraria-testkit -- resources 127.0.0.1:18777 2095 232
 
 Two headless clients exercised the same sequence on the Rust server and the supplied 1.4.5.8 server. Both assigned a world slot, enforced the pickup reservation, replicated a reduced stack and removed it on pickup. The clients opened a chest in turn, observed a stack of 17 stone, placed and mined stone, and rejoined to check the tile, dropped resource and chest contents. Exact item trajectories, pickup timing and tile framing are outside this comparison. The official server loaded a Rust-edited fixture after orderly shutdown and admitted a headless player.
 
-Resource support covers dirt, grass, stone, placed wood blocks, clay, mud, ice and both sets of early metal ores. The Rust server accepts client inventory updates. Multi-tile furniture, quick-stack to nearby chests, tool-power checks and server-side item physics remain open. Ground stacks are session state. The CLI saves supported block and chest changes on Ctrl-C or Unix SIGTERM and keeps the previous image in `.terra-rs.bak`.
+Resource support covers dirt, grass, stone, placed wood blocks, clay, mud, ice and both sets of early metal ores. The Rust server accepts client inventory updates. Quick-stack to nearby chests and tool-power checks remain open. Ground stacks are session state. The CLI saves supported block and chest changes on Ctrl-C or Unix SIGTERM and keeps the previous image in `.terra-rs.bak`.
+
+## Ground item movement
+
+The three-player `terraria-testkit drops ADDR` probe passed on Rust and the installed 1.4.6.1 server. A dirt stack settles on stone, then reaches a platform after the stone is mined. A thrown wood stack stops against a stone wall and a floating item holds its original position. Late joins verify the three item slots and settled velocities. The active observer sees the dirt stack disappear on pickup. The Rust loopback regression also waits for both server position corrections.
+
+Create separate fixtures with `terraria-testkit drop-fixture NEW_DIR` and use their `drops.wld` files. The Rust simulation covers dry drops, flat common terrain and one-way platforms. Half-block and slope collision, wet and shimmer movement, stack merging and conveyor motion remain incomplete.
 
 ## Terraria 1.4.6 PC direct-IP
 

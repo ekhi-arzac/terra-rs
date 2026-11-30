@@ -1,4 +1,6 @@
 //! World item slots live for the lifetime of the simulation, independently of player slots.
+mod motion;
+use crate::terrain::LoadedWorld;
 use bytes::{Bytes, BytesMut};
 use std::{
     collections::BTreeMap,
@@ -23,6 +25,7 @@ struct Entry {
     delayed_until: Instant,
     created: Instant,
     release_requested: bool,
+    resting_revision: Option<u64>,
 }
 impl Entry {
     fn owner(&self, now: Instant) -> Packet {
@@ -90,6 +93,7 @@ impl Drops {
                     delayed_until: deadline(now, if mode >= 2 { GRAB_DELAY } else { 0 }),
                     created: now,
                     release_requested: false,
+                    resting_revision: None,
                 },
             );
         } else {
@@ -102,6 +106,7 @@ impl Drops {
             }
             item.ownership = 0;
             e.item = item;
+            e.resting_revision = None;
         }
         Some(Packet::DroppedItem(item))
     }
@@ -130,6 +135,32 @@ impl Drops {
     }
     pub fn owner(&self, slot: i16) -> Option<Packet> {
         Some(self.active.get(&slot)?.owner(Instant::now()))
+    }
+
+    pub fn advance(&mut self, world: &LoadedWorld) -> Vec<Packet> {
+        world.with_drop_tiles(|revision, tile_at| {
+            let mut updates = Vec::new();
+            for entry in self.active.values_mut() {
+                if entry.resting_revision == Some(revision) {
+                    continue;
+                }
+                let position = entry.item.position;
+                let velocity = entry.item.velocity;
+                let moved = motion::advance(&mut entry.item, world.data.size, tile_at);
+                if !moved || entry.item.velocity == [0.; 2] {
+                    entry.resting_revision = Some(revision);
+                    if moved && (entry.item.position != position || velocity != [0.; 2]) {
+                        updates.push(Packet::ItemPosition {
+                            slot: entry.item.slot,
+                            position: entry.item.position,
+                        });
+                    }
+                } else {
+                    entry.resting_revision = None;
+                }
+            }
+            updates
+        })
     }
     pub fn refresh(&mut self, players: &BTreeMap<u8, [f32; 2]>) -> Vec<(Option<u8>, Packet)> {
         let now = Instant::now();

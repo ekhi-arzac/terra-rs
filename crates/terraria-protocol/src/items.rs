@@ -17,7 +17,7 @@ pub struct DroppedItem {
     pub enemy_delay: Option<u8>,
 }
 
-fn vector(r: &mut Reader<'_>) -> Result<[f32; 2], Error> {
+pub(crate) fn vector(r: &mut Reader<'_>) -> Result<[f32; 2], Error> {
     let v = [r.f32()?, r.f32()?];
     if v.iter().all(|n| n.is_finite()) {
         Ok(v)
