@@ -58,7 +58,7 @@ Team membership and PvP status belong to the active connection. The roster initi
 
 A death report updates the roster's life and PvP death state and releases the player's open chest. A later spawn replaces the prior position, team and spawn record. Cross-player hurt reports can also update snapshot health before the client confirms it. The roster advances the spawn and hit immunity timers on its simulation tick. Health uploads, item reservation selection, door obstruction checks and joining snapshots read the same player state.
 
-The roster tracks the last reported projectile key and position per client and local slot for the supported projectile messages. It verifies the key against the connection and clears the remaining entries on departure. A delayed removal with an older generation leaves the tracked newer instance intact.
+The roster tracks supported projectiles by owner and local slot, with a global cap of 1,000. It checks the key against the sending connection and clears the owner’s entries on departure. The connection requests a snapshot of grappling hooks and fishing bobbers after sending terrain. On activation, the roster sends removals for entries that disappeared or changed generation since that first snapshot, then sends the current active projectiles. The same roster owner processes subsequent updates in order.
 
 A world-clock tick updates the save revision. Tile and container mutations also record a content revision, allowing saves and joins to skip the terrain and container journals when only time has advanced. A clock-only checkpoint copies the original sections and validates the new world image before publishing.
 

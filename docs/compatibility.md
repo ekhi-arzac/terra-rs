@@ -203,7 +203,7 @@ The three-player `terraria-testkit hurt ADDR` probe passed against the installed
 
 ## Client projectile messages
 
-The two-player `terraria-testkit projectiles ADDR` probe passed against the installed official 1.4.6.1 server and Rust for wooden arrows and bullets. For each type it compared a first synchronization message, a position update, removal by the owner and rejection of removal by another player. The Rust regression also checks generation wrap and cleanup on disconnect. Coverage is limited to relaying these client-managed projectile messages. Physics, collision, damage, other projectile types and late-entry projectile snapshots remain incomplete.
+The `terraria-testkit projectiles ADDR` probe passed against the installed official 1.4.6.1 server and Rust. Two players verified wooden arrow and bullet updates, owner removals and rejection of removal by another player. Two subsequent entrants observed a basic hook and a wooden fishing bobber before the spawn invitation, and all live owned projectiles after the invitation, including a bullet. The second entrant received neither copy of the hook after it was removed. Rust regressions also check generation wrap, slot reuse between snapshots, cleanup on disconnect and the shared slot limit. The comparison checks projectile type and identity during entry because the reference advances positions and AI during the transfer. Projectile physics, collisions, damage and additional projectile families remain incomplete.
 
 ## Sign editing and persistence
 

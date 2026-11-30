@@ -6,8 +6,8 @@ mod doors;
 mod drops;
 mod platforms;
 mod players;
-use players::{Event, Roster};
-use tokio::sync::mpsc;
+use players::{Event, Roster, WorldEntry};
+use tokio::sync::{mpsc, oneshot};
 mod residents;
 mod session;
 mod stations;
@@ -16,7 +16,7 @@ mod trees;
 pub use session::{Character, Phase, Session};
 use terrain::LoadedWorld;
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use std::{
     collections::BTreeSet,
     future::Future,
@@ -87,8 +87,7 @@ async fn connection(
         || Session::new(slot, false),
         |w| Session::for_world(slot, &w.data),
     );
-    let mut sent = BTreeSet::new();
-    let mut revision = 0;
+    let mut entry = WorldEntry::default();
     let join = async {
         if let Some(info) = info {
             write_packet(&mut stream, &Packet::ServerInfo(info)).await?;
@@ -135,7 +134,7 @@ async fn connection(
                     break;
                 }
                 if let (Some(world), Packet::WorldData(info)) = (world, &mut response) {
-                    revision = world.current_time(info);
+                    entry.revision = world.current_time(info);
                 }
                 write_packet(&mut stream, &response).await?;
             }
@@ -143,7 +142,22 @@ async fn connection(
                 && session.phase() == &Phase::SendingSections
                 && let Some(world) = world
             {
-                sent = world.transfer(&mut stream, spawn, team).await?;
+                entry.sections = world.transfer(&mut stream, spawn, team).await?;
+                let (reply, snapshot) = oneshot::channel();
+                events
+                    .send(Event::EntryProjectiles(reply))
+                    .await
+                    .map_err(|_| io::Error::other("roster closed"))?;
+                entry.projectiles = snapshot
+                    .await
+                    .map_err(|_| io::Error::other("roster closed"))?;
+                let mut end_of_transfer = BytesMut::new();
+                for &projectile in &entry.projectiles {
+                    end_of_transfer
+                        .extend_from_slice(&Packet::ProjectileSync(projectile).encode()?);
+                }
+                end_of_transfer.extend_from_slice(&Packet::SpawnAllowed.encode()?);
+                stream.write_all(&end_of_transfer).await?;
                 session.phase = Phase::AwaitSpawn;
             }
             if session.phase() == &Phase::Closed {
@@ -164,8 +178,7 @@ async fn connection(
             session.into_character(),
             events,
             world,
-            sent,
-            revision,
+            entry,
         )
         .await?;
     }

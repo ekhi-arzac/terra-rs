@@ -139,7 +139,7 @@ Packet 117 uses the same player byte, reason mask and fields, damage and directi
 
 Packets 27 and 29 start with a little-endian u32 key. Bits 0–7 are the spawning player, bits 8–17 are the local slot, and bits 18–31 are the generation. Rust relays only keys belonging to the sending socket. Packet 29 appends two f32 coordinates.
 
-Packet 27 appends two f32 position components, two f32 velocity components, an i16 type and a flag byte. Bit 2 selects an extra flag byte. The optional fields are two f32 AI values (bits 0–1), u16 banner (bit 3), i16 damage (bit 4), f32 knockback (bit 5), i16 original damage (bit 6), and a third f32 AI value (extra byte bit 0). Rust relays type 1 and 14 updates and maintains enough state to clear these projectiles when their owner leaves. Projectiles remain session-local.
+Packet 27 appends two f32 position components, two f32 velocity components, an i16 type and a flag byte. Bit 2 selects an extra flag byte. The optional fields are two f32 AI values (bits 0–1), u16 banner (bit 3), i16 damage (bit 4), f32 knockback (bit 5), i16 original damage (bit 6), and a third f32 AI value (extra byte bit 0). Rust relays wooden arrows, bullets, grappling hooks and fishing bobbers. Entry sends the supported network-important projectiles before packet 49 and all supported active player-owned projectiles between the spawn request and packet 129. If an early projectile is removed or its generation changes during entry, packet 29 clears the earlier instance before the second snapshot. The 1,000-slot roster allows updates to existing slots when full and keeps projectile state for the session.
 
 ## Sign text
 

@@ -610,7 +610,6 @@ impl LoadedWorld {
                 .await?;
         }
         out.write_all(&self.join_state).await?;
-        write_packet(out, &Packet::SpawnAllowed).await?;
         Ok(sections.into_iter().collect())
     }
 }

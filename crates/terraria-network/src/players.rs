@@ -3,6 +3,7 @@ mod construction;
 mod death;
 mod hurt;
 mod locks;
+mod projectiles;
 mod quick_stack;
 mod signs;
 mod teams;
@@ -22,9 +23,14 @@ use std::{
     time::Duration,
 };
 use terraria_protocol::{
-    Equipment, Error as ProtocolError, Movement, NetworkText, Packet, ProjectileRemove,
+    Equipment, Error as ProtocolError, Movement, NetworkText, Packet, ProjectileSync,
 };
-use tokio::{io::AsyncWriteExt, net::TcpStream, sync::mpsc, time::timeout};
+use tokio::{
+    io::AsyncWriteExt,
+    net::TcpStream,
+    sync::{mpsc, oneshot},
+    time::timeout,
+};
 
 pub(super) enum Outbound {
     Bytes(Bytes),
@@ -32,11 +38,11 @@ pub(super) enum Outbound {
 }
 
 pub(super) enum Event {
+    EntryProjectiles(oneshot::Sender<Vec<ProjectileSync>>),
     Join {
         slot: u8,
         character: Box<Character>,
-        sent: BTreeSet<[u16; 2]>,
-        revision: u64,
+        entry: WorldEntry,
         out: mpsc::Sender<Outbound>,
     },
     Update {
@@ -47,12 +53,18 @@ pub(super) enum Event {
     ListPlayers,
 }
 
+#[derive(Default)]
+pub(super) struct WorldEntry {
+    pub sections: BTreeSet<[u16; 2]>,
+    pub revision: u64,
+    pub projectiles: Vec<ProjectileSync>,
+}
+
 struct Player {
     character: Box<Character>,
     sections: BTreeSet<[u16; 2]>,
     chest: Option<i16>,
     movement: Option<Movement>,
-    projectiles: BTreeMap<u16, ProjectileRemove>,
     dead: bool,
     pvp_death: bool,
     hurt_cooldowns: [u16; 7],
@@ -155,6 +167,7 @@ impl Player {
 pub(super) struct Roster {
     peers: BTreeMap<u8, Player>,
     drops: Drops,
+    projectiles: BTreeMap<(u8, u16), ProjectileSync>,
     world: Option<std::sync::Arc<LoadedWorld>>,
     player_count: std::sync::Arc<std::sync::atomic::AtomicU8>,
 }
@@ -166,6 +179,7 @@ impl Roster {
         Self {
             peers: BTreeMap::new(),
             drops: Drops::default(),
+            projectiles: BTreeMap::new(),
             world,
             player_count,
         }
@@ -583,11 +597,13 @@ impl Roster {
     }
     fn handle(&mut self, event: Event) -> Result<(), ProtocolError> {
         match event {
+            Event::EntryProjectiles(reply) => {
+                let _ = reply.send(self.entry_projectiles());
+            }
             Event::Join {
                 slot,
                 character,
-                sent,
-                revision,
+                entry,
                 out,
             } => {
                 let mut player = Player {
@@ -601,10 +617,9 @@ impl Roster {
                     ),
                     hostile: false,
                     character,
-                    sections: sent,
+                    sections: entry.sections,
                     chest: None,
                     movement: None,
-                    projectiles: BTreeMap::new(),
                     zones: None,
                     out: Some(out),
                 };
@@ -613,9 +628,10 @@ impl Roster {
                     roster.extend_from_slice(&peer.snapshot(id)?);
                 }
                 if let Some(world) = &self.world {
-                    world.catch_up(revision, &player.sections, &mut roster)?;
+                    world.catch_up(entry.revision, &player.sections, &mut roster)?;
                 }
                 self.drops.snapshot(&mut roster)?;
+                self.projectile_snapshot(&entry.projectiles, &mut roster)?;
                 if let Some(world) = &self.world {
                     for resident in &world.residents {
                         roster.extend_from_slice(&resident.home.encode()?);
@@ -659,13 +675,7 @@ impl Roster {
                         );
                     }
                     self.refresh_owners()?;
-                    let mut removals = BytesMut::new();
-                    for projectile in player.projectiles.into_values() {
-                        removals.extend_from_slice(&Packet::ProjectileRemove(projectile).encode()?);
-                    }
-                    if !removals.is_empty() {
-                        self.send(None, removals.freeze());
-                    }
+                    self.clear_projectiles(slot)?;
                     self.send(
                         None,
                         Packet::PlayerActive {
@@ -751,32 +761,12 @@ impl Roster {
                             }
                         }
                     }
-                    Packet::ProjectileSync(projectile)
-                        if projectile.key.spawner == slot && matches!(projectile.kind, 1 | 14) =>
-                    {
-                        let bytes = Packet::ProjectileSync(projectile).encode()?;
-                        let entry = ProjectileRemove {
-                            key: projectile.key,
-                            position: projectile.position,
-                        };
-                        if let Some(old) = peer.projectiles.insert(projectile.key.index, entry)
-                            && old.key != projectile.key
-                        {
-                            self.send(Some(slot), Packet::ProjectileRemove(old).encode()?);
-                        }
-                        self.send(Some(slot), bytes);
+                    Packet::ProjectileSync(projectile) => {
+                        self.update_projectile(slot, projectile)?
                     }
-                    Packet::ProjectileRemove(projectile) if projectile.key.spawner == slot => {
-                        if peer
-                            .projectiles
-                            .get(&projectile.key.index)
-                            .is_some_and(|active| active.key == projectile.key)
-                        {
-                            peer.projectiles.remove(&projectile.key.index);
-                        }
-                        self.send(Some(slot), Packet::ProjectileRemove(projectile).encode()?);
+                    Packet::ProjectileRemove(projectile) => {
+                        self.remove_projectile(slot, projectile)?
                     }
-                    Packet::ProjectileSync(_) | Packet::ProjectileRemove(_) => {}
                     Packet::PlayerHurt(hurt) => self.player_hurt(slot, hurt)?,
                     Packet::PlayerDeath(death) => self.player_death(death)?,
                     Packet::Spawn(spawn) => self.respawn(spawn)?,
@@ -1488,8 +1478,7 @@ pub(super) async fn play(
     character: Character,
     events: &mpsc::Sender<Event>,
     world: &std::sync::Arc<LoadedWorld>,
-    sent: BTreeSet<[u16; 2]>,
-    revision: u64,
+    entry: WorldEntry,
 ) -> Result<(), Error> {
     let (sender, mut pending) = mpsc::channel::<Outbound>(64);
     events
@@ -1497,8 +1486,7 @@ pub(super) async fn play(
             slot,
             character: Box::new(character),
             out: sender,
-            sent,
-            revision,
+            entry,
         })
         .await
         .map_err(|_| io::Error::other("roster closed"))?;
