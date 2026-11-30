@@ -1,7 +1,7 @@
 //! Shared platform placement, framing and item recovery on the entry fixture.
 use super::{
     Result,
-    construction::{edit, send_edit},
+    construction::{edit, recover_block, send_edit},
     entry::visible_tile,
     peers::{join, join_capturing},
 };
@@ -54,43 +54,6 @@ async fn place(
     }
 }
 
-async fn recover(
-    builder: &mut TcpStream,
-    viewer: &mut TcpStream,
-    position: [i16; 2],
-    item: i16,
-) -> Result<()> {
-    let request = edit(0, position, 0);
-    write_packet(builder, &request).await?;
-    let mut removed = false;
-    let mut dropped = false;
-    while !removed || !dropped {
-        let frame = read_frame(viewer)
-            .await?
-            .ok_or("EOF waiting for platform recovery")?;
-        match frame.id {
-            2 => return Err("disconnected during platform removal".into()),
-            17 | 20 => {
-                let packet = Packet::decode(&frame)?;
-                removed |= packet == request
-                    || visible_tile(&[packet], position).is_some_and(|tile| tile.block.is_none());
-            }
-            21 => {
-                if let Packet::DroppedItem(drop) = Packet::decode(&frame)? {
-                    let nearby = drop
-                        .position
-                        .into_iter()
-                        .zip(position)
-                        .all(|(pixels, tile)| (pixels - f32::from(tile) * 16.).abs() <= 32.);
-                    dropped |= drop.item == item && drop.stack == 1 && nearby;
-                }
-            }
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
 type ExpectedPlatform = ([i16; 2], Option<(i16, i16)>, u8);
 const FINAL: [ExpectedPlatform; 7] = [
     (LEFT, Some((90, 0)), 0),
@@ -122,9 +85,9 @@ pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<()> 
         }
     }
     drop(late);
-    recover(&mut viewer, &mut builder, MIDDLE, 94).await?;
+    recover_block(&mut viewer, &mut builder, MIDDLE, 94).await?;
     place(&mut builder, &mut viewer, OTHER_STYLE, 2, 90).await?;
-    recover(&mut viewer, &mut builder, OTHER_STYLE, 632).await?;
+    recover_block(&mut viewer, &mut builder, OTHER_STYLE, 632).await?;
     for position in [WRONG_WAY, [2231, 229], STAIR, LANDING] {
         place(&mut builder, &mut viewer, position, 0, 90).await?;
     }

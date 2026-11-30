@@ -164,6 +164,43 @@ pub(super) async fn send_edit(
     }
 }
 
+pub(super) async fn recover_block(
+    builder: &mut TcpStream,
+    viewer: &mut TcpStream,
+    position: [i16; 2],
+    item: i16,
+) -> Result<()> {
+    let request = edit(0, position, 0);
+    write_packet(builder, &request).await?;
+    let mut removed = false;
+    let mut dropped = false;
+    while !removed || !dropped {
+        let frame = read_frame(viewer)
+            .await?
+            .ok_or("EOF waiting for block recovery")?;
+        match frame.id {
+            2 => return Err("disconnected during block removal".into()),
+            17 | 20 => {
+                let packet = Packet::decode(&frame)?;
+                removed |= packet == request
+                    || visible_tile(&[packet], position).is_some_and(|tile| tile.block.is_none());
+            }
+            21 => {
+                if let Packet::DroppedItem(drop) = Packet::decode(&frame)? {
+                    let nearby = drop
+                        .position
+                        .into_iter()
+                        .zip(position)
+                        .all(|(pixels, tile)| (pixels - f32::from(tile) * 16.).abs() <= 32.);
+                    dropped |= drop.item == item && drop.stack == 1 && nearby;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn is_wire_bit(tile: Tile, byte: usize, mask: u8, expected: bool) -> bool {
     (tile.flags[byte] & mask != 0) == expected
 }

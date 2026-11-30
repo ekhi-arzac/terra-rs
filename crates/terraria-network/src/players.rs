@@ -1349,7 +1349,7 @@ fn wall_item(wall: u16) -> Option<i16> {
     }
 }
 
-// Direct single-block drops from release 326 WorldGen.KillTile_GetItemDrops.
+// Direct single-block drops verified against WorldGen.KillTile_GetItemDrops.
 fn resource(block: u16) -> Option<i16> {
     Some(match block {
         0 | 2 => 2,
@@ -1360,6 +1360,8 @@ fn resource(block: u16) -> Option<i16> {
         59 => 176,
         161 => 664,
         166..=169 => block as i16 + 533,
+        421 => 3609,
+        422 => 3610,
         _ => return None,
     })
 }

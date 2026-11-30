@@ -1,7 +1,9 @@
 //! Check ground stacks on a flat conveyor circuit.
 use super::{
     Result,
+    construction::{recover_block, send_edit},
     drop_motion::{check_settled, spawn_at},
+    entry::visible_tile,
     peers::{join, join_capturing, observe},
     resources::next,
 };
@@ -12,6 +14,10 @@ use terraria_world::{Tile, World};
 
 const FLOOR: i16 = 230;
 const WIDTH: i16 = 18;
+const BUILD_CELLS: [([i16; 2], u16, i16); 2] = [
+    ([2065, FLOOR - 1], 421, 3609),
+    ([2067, FLOOR - 1], 422, 3610),
+];
 
 struct Lane {
     left: i16,
@@ -82,6 +88,18 @@ fn fixture() -> Result<World> {
             }
         }
     }
+    for (position, _, _) in BUILD_CELLS {
+        let [x, y] = position;
+        edits.insert([x, y - 1], Tile::default());
+        edits.insert(position, Tile::default());
+        edits.insert(
+            [x, y + 1],
+            Tile {
+                block: Some(1),
+                ..Tile::default()
+            },
+        );
+    }
     Ok(world.with_edits(&edits, &BTreeMap::new())?)
 }
 
@@ -137,8 +155,37 @@ pub(super) async fn run(
     write_packet(&mut owner, &pickup).await?;
     observe(&mut observer, &pickup).await?;
     observe(&mut late, &pickup).await?;
+    drop(late);
+    for (position, block, item) in BUILD_CELLS {
+        send_edit(
+            &mut owner,
+            &mut observer,
+            1,
+            position,
+            block as i16,
+            |tile| tile.block == Some(block),
+        )
+        .await?;
+        recover_block(&mut owner, &mut observer, position, item).await?;
+        send_edit(
+            &mut owner,
+            &mut observer,
+            1,
+            position,
+            block as i16,
+            |tile| tile.block == Some(block),
+        )
+        .await?;
+    }
+    snapshot.clear();
+    let (_late, _, _, _) = join_capturing(address, password, &mut snapshot).await?;
+    for (position, block, _) in BUILD_CELLS {
+        if visible_tile(&snapshot, position).and_then(|tile| tile.block) != Some(block) {
+            return Err(format!("late entrant did not see belt {block} at {position:?}").into());
+        }
+    }
     println!(
-        "Verified both belt directions, half-block transport, landing below an inactive belt and pickup."
+        "Verified belt placement and recovery, both directions, half-block transport, inactive belts and pickup."
     );
     Ok(())
 }
@@ -150,14 +197,19 @@ mod tests {
 
     #[tokio::test]
     async fn players_share_conveyed_ground_items() -> Result<()> {
+        let world = fixture()?;
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("conveyor.wld");
+        world.save(&path)?;
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let address = listener.local_addr()?;
         let (stop, closed) = oneshot::channel();
-        let server = tokio::spawn(terraria_network::serve(
+        let server = tokio::spawn(terraria_network::serve_with_save(
             listener,
             3.try_into()?,
             String::new(),
-            Some(fixture()?),
+            Some(world),
+            Some(path.clone()),
             async {
                 let _ = closed.await;
             },
@@ -166,6 +218,10 @@ mod tests {
         stop.send(())
             .map_err(|_| "server stopped before shutdown")?;
         server.await??;
+        let saved = World::load(path)?;
+        for ([x, y], block, _) in BUILD_CELLS {
+            assert_eq!(saved.tile(x as u32, y as u32)?.block, Some(block));
+        }
         Ok(())
     }
 }
