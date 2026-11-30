@@ -209,7 +209,9 @@ The two-player `terraria-testkit projectiles ADDR` probe passed against the inst
 
 The `terraria-testkit signs ADDR` probe passed on the installed 1.4.6.1 server and Rust. It reads a sign spanning a section boundary from its bottom-right tile, changes its text, opens a second sign whose text record is missing, and checks both texts on a late join. The probe uses multiline Unicode. The official server also opened a copy of the Rust checkpoint and returned both saved texts from their original tile anchors.
 
-Create separate disposable fixtures with `terraria-testkit sign-fixture NEW_DIR`, then start each server on its own `signs.wld`. Rust limits each new text edit to 4,096 UTF-8 bytes. Sign placement and destruction remain incomplete.
+The three-player `terraria-testkit sign-lifecycle ADDR` probe passed on both servers. It checks all five ordinary sign mounts, including a sign that spans two sections, and confirms that replacing a destroyed sign starts with blank text. It also removes a sign by mining its floor support and removes another by breaking a backing wall. The saved worlds match on the four remaining sign records and the block, frame, wall, paint and liquid fields of 20 checked cells. The Rust regression reloads the checkpoint.
+
+Create separate disposable fixtures with `terraria-testkit sign-fixture NEW_DIR`, then start each server on its own `signs.wld`. Rust limits each new text edit to 4,096 UTF-8 bytes. Placement and recovery cover ordinary tile-55 signs. Special sign furniture and support changes other than mining remain incomplete.
 
 ## Liquid cell synchronization
 

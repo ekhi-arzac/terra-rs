@@ -3,12 +3,14 @@ mod construction;
 mod death;
 mod locks;
 mod quick_stack;
+mod signs;
 mod teams;
 use crate::containers::{ContainerKind, ContainerLayout};
 use crate::doors::{self, Door};
 use crate::drops::Drops;
 use crate::platforms;
 use crate::stations::Station;
+use crate::terrain::signs::SignLayout;
 use crate::terrain::{LoadedWorld, SectionSnapshot, is_ground_cover};
 use crate::trees;
 use crate::{Character, Error, read_frame, write_packet};
@@ -847,6 +849,8 @@ impl Roster {
                     } => {
                         if tile == doors::CLOSED as i16 {
                             self.place_door(slot, position, style, alternate)?;
+                        } else if tile == crate::terrain::signs::BLOCK as i16 {
+                            self.place_sign(slot, position, style, alternate)?;
                         } else if let Some(station) =
                             u16::try_from(tile).ok().and_then(Station::for_block)
                         {
@@ -911,7 +915,26 @@ impl Roster {
                                     ],
                                     ..tile
                                 };
-                                self.publish_tiles(&world, &[(position, updated)])?;
+                                if wall == 0
+                                    && let Some(sign) = SignLayout::locate(&world, position, tile)
+                                        .filter(|sign| sign.on_wall())
+                                    && let Some(mut cells) = sign.removal(&world)
+                                {
+                                    for (pos, tile) in &mut cells {
+                                        if *pos == position {
+                                            *tile = LoadedWorld::with_block(updated, None);
+                                        }
+                                    }
+                                    self.publish_sign_removal(&world, &[sign.origin], &cells)?;
+                                    self.spawn_resource(
+                                        slot,
+                                        sign.origin,
+                                        crate::terrain::signs::ITEM,
+                                        1,
+                                    )?;
+                                } else {
+                                    self.publish_tiles(&world, &[(position, updated)])?;
+                                }
                                 if action == 2
                                     && let Some(item) = wall_item(tile.wall)
                                 {
@@ -962,6 +985,24 @@ impl Roster {
                                 peer.queue(tile_break_result(position, true)?);
                             }
                             peer.queue(LoadedWorld::tile_patch(position, tile)?);
+                            return Ok(());
+                        }
+                        if breaking
+                            && let Some(sign) = SignLayout::locate(&world, position, tile)
+                            && let Some(changes) = sign.removal(&world)
+                        {
+                            if action == 20 {
+                                peer.queue(tile_break_result(position, false)?);
+                            }
+                            self.publish_sign_removal(&world, &[sign.origin], &changes)?;
+                            if action != 4 {
+                                self.spawn_resource(
+                                    slot,
+                                    sign.origin,
+                                    crate::terrain::signs::ITEM,
+                                    1,
+                                )?;
+                            }
                             return Ok(());
                         }
                         if breaking
@@ -1040,7 +1081,14 @@ impl Roster {
                             }
                             let mut edits = vec![(position, changed_tile)];
                             let mut attached_items = Vec::new();
+                            let mut removed_signs = Vec::new();
                             if block.is_none() {
+                                for sign in SignLayout::on_support(&world, position) {
+                                    if let Some(cells) = sign.removal(&world) {
+                                        edits.extend(cells);
+                                        removed_signs.push(sign.origin);
+                                    }
+                                }
                                 if let Some((mut cells, item)) =
                                     Station::on_support(&world, position)
                                 {
@@ -1063,12 +1111,22 @@ impl Roster {
                                 }
                             }
                             platforms::reframe(&world, &mut edits, position);
-                            if attached_items.is_empty() {
+                            if !removed_signs.is_empty() {
+                                self.publish_sign_removal(&world, &removed_signs, &edits)?;
+                            } else if attached_items.is_empty() {
                                 self.publish_tiles(&world, &edits)?;
                             } else {
                                 self.publish_footprint(&world, &edits)?;
                             }
                             if block.is_none() && action != 4 {
+                                for origin in removed_signs {
+                                    self.spawn_resource(
+                                        slot,
+                                        origin,
+                                        crate::terrain::signs::ITEM,
+                                        1,
+                                    )?;
+                                }
                                 for item in drop.into_iter().chain(attached_items) {
                                     self.spawn_resource(slot, position, item, 1)?;
                                 }

@@ -1,4 +1,4 @@
-mod signs;
+pub(super) mod signs;
 pub(super) mod wiring;
 
 use crate::containers::{ContainerLayout, StackChanges};
@@ -464,6 +464,7 @@ impl LoadedWorld {
             return Ok(());
         }
         edits.containers.removed_since(since, sent, out)?;
+        edits.signs.removed_since(since, sent, out)?;
         let mut footprints = BTreeSet::new();
         for index in sent {
             if let Some(changes) = edits.tiles.get(index) {

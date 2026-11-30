@@ -58,7 +58,7 @@ The Rust loader sets local ceilings of 512 MiB/file, 32767 tiles per axis and 64
 
 The clock checkpoint preserves fractional phase time as an f64, the day flag, moon phase, blood moon and eclipse state, both dial cooldowns and both fast-forward flags. Packet 7 truncates the fractional time to an integer. Supported files also carry the saved creative time-freeze toggle and time-speed slider in section 9. The reader applies these values to the simulation and preserves the section bytes when saving.
 
-Sign text changes keep their saved record slots. Opening a valid sign tile without a text record appends an empty record. A checkpoint writes changes to the sign section and adjusts following section offsets while retaining the following data bytes.
+Opening a valid sign tile without a text record creates an empty record. The live server uses sign slots for packet routing and journals text and removals by tile position. A checkpoint compacts deleted records and adjusts following section offsets while retaining the following data bytes.
 
 The world header holds the Angler quest index and the names that completed it that day. A checkpoint updates the list and adjusts section offsets when the encoded names change its length. Dawn clears the list. The quest index stays at the value loaded from the world until an external save changes it.
 

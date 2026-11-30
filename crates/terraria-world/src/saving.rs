@@ -79,14 +79,29 @@ impl World {
         signs: &BTreeMap<i16, Sign>,
         clock: WorldClock,
     ) -> Result<World, Error> {
-        self.checkpoint_with_state(blocks, containers, signs, clock, None)
+        let mut by_position = BTreeMap::new();
+        let mut added = self.signs.len();
+        for (&index, sign) in signs {
+            let index = usize::try_from(index).map_err(|_| Error::Invalid("sign index"))?;
+            if index == added {
+                added += 1;
+            } else if self
+                .signs
+                .get(index)
+                .is_none_or(|original| original.position != sign.position)
+            {
+                return Err(Error::Invalid("sign edit index or position"));
+            }
+            by_position.insert(sign.position, Some(sign.clone()));
+        }
+        self.checkpoint_with_state(blocks, containers, &by_position, clock, None)
     }
 
     pub fn checkpoint_with_state(
         &self,
         blocks: &BTreeMap<[i16; 2], Tile>,
         containers: &BTreeMap<(i32, i32), Option<Chest>>,
-        signs: &BTreeMap<i16, Sign>,
+        signs: &BTreeMap<(i32, i32), Option<Sign>>,
         clock: WorldClock,
         angler: Option<&AnglerState>,
     ) -> Result<World, Error> {
@@ -109,7 +124,7 @@ impl World {
         slots: &BTreeMap<(i16, u8), ChestStack>,
         names: &BTreeMap<i16, String>,
         containers: &BTreeMap<(i32, i32), Option<Chest>>,
-        signs: &BTreeMap<i16, Sign>,
+        signs: &BTreeMap<(i32, i32), Option<Sign>>,
         header: HeaderChanges<'_>,
     ) -> Result<World, Error> {
         if names.iter().any(|(&index, name)| {
@@ -294,7 +309,7 @@ impl World {
         &self,
         mut out: BytesMut,
         mut offsets: [usize; SECTION_COUNT + 1],
-        signs: &BTreeMap<i16, Sign>,
+        signs: &BTreeMap<(i32, i32), Option<Sign>>,
     ) -> Result<World, Error> {
         offsets[3] = out.len();
         if signs.is_empty() {
@@ -322,31 +337,39 @@ impl World {
         self.validate_revision(out)
     }
 
-    fn write_signs(&self, out: &mut BytesMut, edits: &BTreeMap<i16, Sign>) -> Result<(), Error> {
-        let mut added = self.signs.len();
-        for (&index, sign) in edits {
-            let index = usize::try_from(index).map_err(|_| Error::Invalid("sign index"))?;
-            if index == added {
-                added += 1;
-            } else if index >= self.signs.len() || self.signs[index].position != sign.position {
-                return Err(Error::Invalid("sign edit index or position"));
-            }
-            let (x, y) = sign.position;
-            if x < 0 || y < 0 || x as u32 >= self.meta.width || y as u32 >= self.meta.height {
+    fn write_signs(
+        &self,
+        out: &mut BytesMut,
+        edits: &BTreeMap<(i32, i32), Option<Sign>>,
+    ) -> Result<(), Error> {
+        for (&(x, y), sign) in edits {
+            if x < 0
+                || y < 0
+                || x as u32 >= self.meta.width
+                || y as u32 >= self.meta.height
+                || sign.as_ref().is_some_and(|sign| sign.position != (x, y))
+            {
                 return Err(Error::Invalid("sign position"));
             }
         }
-        if added > 32000 {
+        let mut remaining: BTreeMap<_, _> = edits
+            .iter()
+            .map(|(&pos, sign)| (pos, sign.as_ref()))
+            .collect();
+        let mut signs = Vec::new();
+        for original in &self.signs {
+            if let Some(replacement) = remaining.remove(&original.position) {
+                signs.extend(replacement);
+            } else if !edits.contains_key(&original.position) {
+                signs.push(original);
+            }
+        }
+        signs.extend(remaining.into_values().flatten());
+        if signs.len() > 32000 {
             return Err(Error::Invalid("sign count"));
         }
-        out.put_i16_le(added as i16);
-        let existing = self
-            .signs
-            .iter()
-            .enumerate()
-            .map(|(index, original)| edits.get(&(index as i16)).unwrap_or(original));
-        let appended = edits.range(self.signs.len() as i16..).map(|(_, sign)| sign);
-        for sign in existing.chain(appended) {
+        out.put_i16_le(signs.len() as i16);
+        for sign in signs {
             terraria_binary::put_string(out, &sign.text);
             out.put_i32_le(sign.position.0);
             out.put_i32_le(sign.position.1);
