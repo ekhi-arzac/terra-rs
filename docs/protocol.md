@@ -100,6 +100,8 @@ During play, packet 13 supplies the position for automatic terrain delivery. The
 
 The server combines unreserved matching ground stacks for supported materials within 30 pixels of Manhattan distance. It transfers from higher to lower item slots up to the item’s limit and weights the destination position and velocity by the transferred amount. It sends packet 21 for the destination followed by packet 21 for a remaining source or packet 151 for an emptied one.
 
+The server also sends packet 151 when it destroys an eligible unreserved drop in lava. It retires the slot before broadcasting so later join snapshots omit the destroyed stack.
+
 ## Town NPCs on release 329
 
 | ID | Direction and layout |

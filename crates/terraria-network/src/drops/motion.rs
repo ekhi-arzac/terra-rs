@@ -1,4 +1,4 @@
-//! Fixed-step movement for ordinary drops on terrain and in water or honey.
+//! Fixed-step movement for ordinary drops on terrain and in supported liquids.
 use crate::terrain::is_solid_floor;
 use terraria_protocol::DroppedItem;
 use terraria_world::{Liquid, Tile};
@@ -127,16 +127,17 @@ pub(super) fn advance(
         || !(0.0..=limits[1]).contains(&y)
         || item.shimmer.is_some_and(|(shimmered, _)| shimmered)
     {
+        *previous_liquid = None;
         return false;
     }
     let (gravity, fall_limit, drag) = match *previous_liquid {
-        Some(Liquid::Water) => (0.08, 5., 0.5),
+        Some(Liquid::Water | Liquid::Lava) => (0.08, 5., 0.5),
         Some(Liquid::Honey) => (0.05, 3., 0.25),
         _ => (GRAVITY, FALL_LIMIT, 0.5),
     };
     let liquid = immersion(item.position, tile_at);
     *previous_liquid = liquid;
-    if matches!(liquid, Some(Liquid::Lava | Liquid::Shimmer)) {
+    if liquid == Some(Liquid::Shimmer) {
         return false;
     }
 

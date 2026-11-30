@@ -1,6 +1,7 @@
 //! World item slots live for the lifetime of the simulation, independently of player slots.
 mod merging;
 mod motion;
+use crate::item_rules::burns_in_lava;
 use crate::terrain::LoadedWorld;
 use bytes::{Bytes, BytesMut};
 use std::{
@@ -143,22 +144,30 @@ impl Drops {
 
     pub fn advance(&mut self, world: &LoadedWorld) -> Vec<Packet> {
         let mut updates = self.merge_nearby();
+        let mut burned = Vec::new();
         world.with_drop_tiles(|revision, tile_at| {
             for entry in self.active.values_mut() {
-                if entry.resting_revision == Some(revision) {
-                    continue;
-                }
                 let position = entry.item.position;
                 let velocity = entry.item.velocity;
-                let moved = motion::advance(
-                    &mut entry.item,
-                    &mut entry.immersion,
-                    world.data.size,
-                    tile_at,
-                );
+                let moved = entry.resting_revision != Some(revision)
+                    && motion::advance(
+                        &mut entry.item,
+                        &mut entry.immersion,
+                        world.data.size,
+                        tile_at,
+                    );
+                if entry.immersion == Some(Liquid::Lava)
+                    && entry.player == UNOWNED
+                    && burns_in_lava(entry.item.item, entry.item.prefix)
+                {
+                    burned.push(entry.item.slot);
+                    continue;
+                }
                 if !moved || entry.item.velocity == [0.; 2] {
-                    entry.resting_revision = Some(revision);
-                    if moved && (entry.item.position != position || velocity != [0.; 2]) {
+                    let position_changed = entry.item.position != position;
+                    // A final step can enter liquid even if it ends with zero velocity.
+                    entry.resting_revision = (!moved || !position_changed).then_some(revision);
+                    if moved && (position_changed || velocity != [0.; 2]) {
                         updates.push(Packet::ItemPosition {
                             slot: entry.item.slot,
                             position: entry.item.position,
@@ -168,8 +177,11 @@ impl Drops {
                     entry.resting_revision = None;
                 }
             }
-            updates
-        })
+        });
+        for slot in burned {
+            updates.extend(self.remove(UNOWNED, slot));
+        }
+        updates
     }
     pub fn refresh(&mut self, players: &BTreeMap<u8, [f32; 2]>) -> Vec<(Option<u8>, Packet)> {
         let now = Instant::now();

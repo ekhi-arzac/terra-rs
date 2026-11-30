@@ -168,9 +168,9 @@ pub(super) async fn spawn_at(
     item: i16,
     velocity: [f32; 2],
 ) -> Result<DroppedItem> {
-    write_packet(
+    spawn_item(
         socket,
-        &Packet::DroppedItem(DroppedItem {
+        DroppedItem {
             slot: NEW_ITEM,
             position,
             velocity,
@@ -180,14 +180,21 @@ pub(super) async fn spawn_at(
             item,
             shimmer: None,
             enemy_delay: None,
-        }),
+        },
     )
-    .await?;
+    .await
+}
+
+pub(super) async fn spawn_item(
+    socket: &mut TcpStream,
+    request: DroppedItem,
+) -> Result<DroppedItem> {
+    write_packet(socket, &Packet::DroppedItem(request)).await?;
     loop {
         if let Packet::DroppedItem(spawned) = next(socket, 21).await?
-            && spawned.item == item
+            && spawned.item == request.item
         {
-            if spawned.position != position {
+            if spawned.position != request.position {
                 return Err(format!("incorrect initial drop position {spawned:?}").into());
             }
             return Ok(spawned);
