@@ -1,7 +1,7 @@
-//! Fixed-step movement for ordinary drops on dry terrain.
+//! Fixed-step movement for ordinary drops on terrain and in water or honey.
 use crate::terrain::is_solid_floor;
 use terraria_protocol::DroppedItem;
-use terraria_world::Tile;
+use terraria_world::{Liquid, Tile};
 
 // WorldItem uses a 16-by-16 collision box independent of the item type.
 const TILE_SIZE: f32 = 16.;
@@ -11,8 +11,29 @@ const FALL_LIMIT: f32 = 7.;
 
 type SampleTile<'a> = dyn FnMut([i16; 2]) -> Option<Tile> + 'a;
 
-fn tile_span(start: f32) -> std::ops::RangeInclusive<i16> {
-    (start / TILE_SIZE).floor() as i16..=((start + ITEM_SIZE) / TILE_SIZE).ceil() as i16 - 1
+fn tile_span(start: f32, extent: f32) -> std::ops::RangeInclusive<i16> {
+    (start / TILE_SIZE).floor() as i16..=((start + extent) / TILE_SIZE).ceil() as i16 - 1
+}
+
+fn immersion([x, y]: [f32; 2], tile_at: &mut SampleTile<'_>) -> Option<Liquid> {
+    // Liquid contact uses the central 10-by-8 region of the item box.
+    let left = x + 3.;
+    let top = y + 4.;
+    for column in tile_span(left, 10.) {
+        for row in tile_span(top, 8.) {
+            if let Some((kind, amount)) = tile_at([column, row]).and_then(|tile| tile.liquid)
+                && amount > 0
+            {
+                let air_height = (256. - f32::from(amount)) / TILE_SIZE;
+                let surface = f32::from(row) * TILE_SIZE + air_height;
+                let depth = TILE_SIZE - air_height.floor();
+                if top + 8. > surface && top < surface + depth {
+                    return Some(kind);
+                }
+            }
+        }
+    }
+    None
 }
 
 fn floats(item: i16) -> bool {
@@ -62,7 +83,7 @@ fn contact(
     let other_start = position[1 - axis];
     let mut nearest = None;
     for crossed in first..=last {
-        for other in tile_span(other_start) {
+        for other in tile_span(other_start, ITEM_SIZE) {
             let address = if axis == 0 {
                 [crossed, other]
             } else {
@@ -96,6 +117,7 @@ fn damp(component: f32) -> f32 {
 
 pub(super) fn advance(
     item: &mut DroppedItem,
+    previous_liquid: &mut Option<Liquid>,
     world_size: [i16; 2],
     tile_at: &mut SampleTile<'_>,
 ) -> bool {
@@ -104,28 +126,44 @@ pub(super) fn advance(
     if !(0.0..=limits[0]).contains(&x)
         || !(0.0..=limits[1]).contains(&y)
         || item.shimmer.is_some_and(|(shimmered, _)| shimmered)
-        || tile_span(x).any(|x| {
-            tile_span(y).any(|y| tile_at([x, y]).is_some_and(|tile| tile.liquid.is_some()))
-        })
     {
         return false;
     }
+    let (gravity, fall_limit, drag) = match *previous_liquid {
+        Some(Liquid::Water) => (0.08, 5., 0.5),
+        Some(Liquid::Honey) => (0.05, 3., 0.25),
+        _ => (GRAVITY, FALL_LIMIT, 0.5),
+    };
+    let liquid = immersion(item.position, tile_at);
+    *previous_liquid = liquid;
+    if matches!(liquid, Some(Liquid::Lava | Liquid::Shimmer)) {
+        return false;
+    }
+
     let [vx, vy] = item.velocity;
+    // Drag scales the displacement from the previous velocity. Solid contacts
+    // still use the full newly accelerated velocity to find the support face.
+    let wet_step = [vx, vy].map(|speed| speed.clamp(-TILE_SIZE, TILE_SIZE) * drag);
     item.velocity = [
         damp(vx).clamp(-TILE_SIZE, TILE_SIZE),
         if floats(item.item) {
             damp(vy).clamp(-TILE_SIZE, TILE_SIZE)
         } else {
-            (vy + GRAVITY).clamp(-TILE_SIZE, FALL_LIMIT)
+            (vy + gravity).clamp(-TILE_SIZE, fall_limit)
         },
     ];
     for (axis, limit) in limits.into_iter().enumerate() {
         let desired = item.position[axis] + item.velocity[axis];
         let target = desired.clamp(0., limit);
         let impact = contact(item.position, axis, target, tile_at);
-        item.position[axis] = impact.unwrap_or(target);
         if impact.is_some() || desired != target {
+            item.position[axis] = impact.unwrap_or(target);
             item.velocity[axis] = 0.;
+        } else if liquid.is_some() {
+            let step = (item.position[axis] + wet_step[axis]).clamp(0., limit);
+            item.position[axis] = step;
+        } else {
+            item.position[axis] = target;
         }
     }
     true
@@ -161,11 +199,12 @@ mod tests {
             shimmer: None,
             enemy_delay: None,
         };
-        advance(&mut item, [100; 2], &mut sample);
+        let mut liquid = None;
+        advance(&mut item, &mut liquid, [100; 2], &mut sample);
         assert_eq!(item.position[0], 48.);
         assert_eq!(item.velocity[0], 0.);
         for _ in 0..200 {
-            advance(&mut item, [100; 2], &mut sample);
+            advance(&mut item, &mut liquid, [100; 2], &mut sample);
         }
         assert_eq!(item.position, [48., 64.]);
         assert_eq!(item.velocity, [0.; 2]);
@@ -186,5 +225,19 @@ mod tests {
         assert_eq!(contact([47., 73.], 0, 50., &mut at(1)), Some(48.));
         assert_eq!(contact([70., 93.], 1, 88., &mut at(4)), Some(90.));
         assert_eq!(contact([58., 93.], 1, 88., &mut at(5)), Some(90.));
+    }
+
+    #[test]
+    fn the_liquid_surface_must_intersect_the_inner_box() {
+        let mut sample = |cell| {
+            (cell == [4, 5]).then_some(Tile {
+                liquid: Some((Liquid::Water, 64)),
+                ..Tile::default()
+            })
+        };
+        assert_eq!(immersion([64., 80.], &mut sample), None);
+        assert_eq!(immersion([64., 81.], &mut sample), Some(Liquid::Water));
+        assert_eq!(immersion([76., 81.], &mut sample), Some(Liquid::Water));
+        assert_eq!(immersion([77., 81.], &mut sample), None);
     }
 }

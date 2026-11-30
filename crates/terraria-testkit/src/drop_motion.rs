@@ -162,7 +162,7 @@ async fn spawn(
     spawn_at(socket, position, item, velocity).await
 }
 
-async fn spawn_at(
+pub(super) async fn spawn_at(
     socket: &mut TcpStream,
     position: [f32; 2],
     item: i16,

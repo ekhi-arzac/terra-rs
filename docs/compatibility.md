@@ -122,7 +122,9 @@ The three-player `terraria-testkit drops ADDR` probe passed on Rust and the inst
 
 The four-client `terraria-testkit drops-shaped ADDR` probe also matched the settled positions and zero velocities of seven dry drops on a half-block, all four stone slopes and both stair directions. After one slope became a half-block, the drop settled two pixels lower. A connected Rust observer received the correction, and the next entrant saw the new height on both implementations. Both shutdown saves contained the same hammered half-block and the same cleared tile from the flat-terrain scenario. The comparison ignores the world-file run-length bits when comparing individual tiles.
 
-Create separate fixtures with `terraria-testkit drop-fixture NEW_DIR` and use their `drops.wld` files. The shape probe changes the fixture, so start with a fresh copy for each run. Continuous trajectories on connected ramps, liquid and shimmer movement and conveyor motion remain open.
+Create separate fixtures with `terraria-testkit drop-fixture NEW_DIR` and use their `drops.wld` files. The shape probe changes the fixture, so start with a fresh copy for each run. Continuous trajectories on connected ramps and conveyor motion remain open.
+
+The three-client `terraria-testkit wet-drops ADDR` probe passed on Rust and the installed 1.4.6.1 server. From the same initial horizontal speed, the stone drops traveled about 19.03 pixels in water and 10.02 pixels in honey. The throw above shallow water traveled about 36.06 pixels because the item's central box stayed above the surface. Both servers settled all three at the floor with zero velocity. A connected player received the pickup removal. The Rust regression also verifies that the position corrections sent to a connected observer agree with the late entrant's snapshot. Create the pools with `terraria-testkit wet-fixture NEW_DIR` and use the resulting `wet.wld`. Lava and shimmer item behavior remain open.
 
 ## Ground stack transfers
 

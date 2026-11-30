@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 use terraria_protocol::{DroppedItem, Error, ItemOwner, NEW_ITEM, Packet};
+use terraria_world::Liquid;
 
 const UNOWNED: u8 = 255;
 const GRAB_DELAY: u32 = 100;
@@ -27,6 +28,7 @@ struct Entry {
     created: Instant,
     release_requested: bool,
     resting_revision: Option<u64>,
+    immersion: Option<Liquid>,
 }
 impl Entry {
     fn owner(&self, now: Instant) -> Packet {
@@ -95,6 +97,7 @@ impl Drops {
                     created: now,
                     release_requested: false,
                     resting_revision: None,
+                    immersion: None,
                 },
             );
         } else {
@@ -147,7 +150,12 @@ impl Drops {
                 }
                 let position = entry.item.position;
                 let velocity = entry.item.velocity;
-                let moved = motion::advance(&mut entry.item, world.data.size, tile_at);
+                let moved = motion::advance(
+                    &mut entry.item,
+                    &mut entry.immersion,
+                    world.data.size,
+                    tile_at,
+                );
                 if !moved || entry.item.velocity == [0.; 2] {
                     entry.resting_revision = Some(revision);
                     if moved && (entry.item.position != position || velocity != [0.; 2]) {
