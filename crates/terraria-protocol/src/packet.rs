@@ -137,6 +137,11 @@ pub enum Packet {
         position: [i16; 2],
         state: u8,
     },
+    AnglerQuest {
+        quest: u8,
+        completed: bool,
+    },
+    AnglerQuestFinished,
     RequestChest([i16; 2]),
     RequestSign([i16; 2]),
     HitSwitch([i16; 2]),
@@ -258,6 +263,8 @@ impl Packet {
             Self::RequestNpcName(_) | Self::NpcName { .. } => 56,
             Self::UseTimeDial { .. } => 51,
             Self::NpcHome { .. } => 60,
+            Self::AnglerQuest { .. } => 74,
+            Self::AnglerQuestFinished => 75,
             Self::RequestChest(_) => 31,
             Self::RequestSign(_) => 46,
             Self::HitSwitch(_) => 59,
@@ -507,6 +514,11 @@ impl Packet {
                 prefix: r.byte()?,
                 item: r.i16()?,
             },
+            74 if !from_client => Self::AnglerQuest {
+                quest: r.byte()?,
+                completed: r.byte()? != 0,
+            },
+            75 if from_client => Self::AnglerQuestFinished,
             27 => Self::ProjectileSync(crate::ProjectileSync::read(&mut r)?),
             29 => Self::ProjectileRemove(crate::ProjectileRemove::read(&mut r)?),
             117 => Self::PlayerHurt(crate::PlayerHurt::read(&mut r)?),
@@ -914,8 +926,13 @@ impl Packet {
                 }
                 out.extend_from_slice(&[s.team, s.context]);
             }
+            Self::AnglerQuest { quest, completed } => {
+                out.put_u8(*quest);
+                out.put_u8(u8::from(*completed));
+            }
             Self::RequestWorld
             | Self::RequestPassword
+            | Self::AnglerQuestFinished
             | Self::SpawnAllowed
             | Self::FinishedConnecting => {}
             Self::Life(v) | Self::Mana(v) => {

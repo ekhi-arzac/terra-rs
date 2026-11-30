@@ -1,4 +1,4 @@
-use super::{Chest, Error, SECTION_COUNT, Sign, Tile, World};
+use super::{AnglerState, Chest, Error, SECTION_COUNT, Sign, Tile, World, WorldClock};
 use bytes::{BufMut, BytesMut};
 use std::{
     collections::BTreeMap,
@@ -13,6 +13,12 @@ pub struct ChestStack {
     pub stack: i16,
     pub prefix: u8,
     pub item: i16,
+}
+
+#[derive(Default)]
+struct HeaderChanges<'a> {
+    clock: Option<WorldClock>,
+    angler: Option<&'a AnglerState>,
 }
 
 impl World {
@@ -37,7 +43,7 @@ impl World {
             names,
             &BTreeMap::new(),
             &BTreeMap::new(),
-            None,
+            HeaderChanges::default(),
         )
     }
 
@@ -53,7 +59,7 @@ impl World {
             &BTreeMap::new(),
             containers,
             &BTreeMap::new(),
-            None,
+            HeaderChanges::default(),
         )
     }
 
@@ -61,7 +67,7 @@ impl World {
         &self,
         blocks: &BTreeMap<[i16; 2], Tile>,
         containers: &BTreeMap<(i32, i32), Option<Chest>>,
-        clock: crate::WorldClock,
+        clock: WorldClock,
     ) -> Result<World, Error> {
         self.checkpoint_with_signs(blocks, containers, &BTreeMap::new(), clock)
     }
@@ -71,7 +77,18 @@ impl World {
         blocks: &BTreeMap<[i16; 2], Tile>,
         containers: &BTreeMap<(i32, i32), Option<Chest>>,
         signs: &BTreeMap<i16, Sign>,
-        clock: crate::WorldClock,
+        clock: WorldClock,
+    ) -> Result<World, Error> {
+        self.checkpoint_with_state(blocks, containers, signs, clock, None)
+    }
+
+    pub fn checkpoint_with_state(
+        &self,
+        blocks: &BTreeMap<[i16; 2], Tile>,
+        containers: &BTreeMap<(i32, i32), Option<Chest>>,
+        signs: &BTreeMap<i16, Sign>,
+        clock: WorldClock,
+        angler: Option<&AnglerState>,
     ) -> Result<World, Error> {
         self.with_changes(
             blocks,
@@ -79,7 +96,10 @@ impl World {
             &BTreeMap::new(),
             containers,
             signs,
-            Some(clock),
+            HeaderChanges {
+                clock: Some(clock),
+                angler,
+            },
         )
     }
 
@@ -90,7 +110,7 @@ impl World {
         names: &BTreeMap<i16, String>,
         containers: &BTreeMap<(i32, i32), Option<Chest>>,
         signs: &BTreeMap<i16, Sign>,
-        clock: Option<crate::WorldClock>,
+        header: HeaderChanges<'_>,
     ) -> Result<World, Error> {
         if names.iter().any(|(&index, name)| {
             self.chests.get(index as usize).is_none() || name.encode_utf16().count() > 20
@@ -98,22 +118,19 @@ impl World {
             return Err(Error::Invalid("chest rename"));
         }
         let mut out = BytesMut::with_capacity(self.data.len());
-        out.extend_from_slice(&self.data[..self.offsets[1]]);
-        if let Some(clock) = clock {
-            if !clock.time.is_finite() {
-                return Err(Error::Invalid("non-finite world time"));
-            }
-            self.join_state()?.clock_offsets.write(&mut out, clock);
-        }
+        self.write_header(&mut out, header)?;
+        let mut offsets = self.offsets;
+        offsets[1] = out.len();
         if blocks.is_empty() && slots.is_empty() && names.is_empty() && containers.is_empty() {
-            if signs.is_empty() {
+            if signs.is_empty() && offsets[1] == self.offsets[1] {
                 out.extend_from_slice(&self.data[self.offsets[1]..]);
                 return self.validate_revision(out);
             }
-            out.extend_from_slice(&self.data[self.offsets[1]..self.offsets[3]]);
-            return self.finish_sections(out, self.offsets, signs);
+            out.extend_from_slice(&self.data[self.offsets[1]..self.offsets[2]]);
+            offsets[2] = out.len();
+            out.extend_from_slice(&self.data[self.offsets[2]..self.offsets[3]]);
+            return self.finish_sections(out, offsets, signs);
         }
-        let mut offsets = self.offsets;
         for (x, column) in self.columns.windows(2).enumerate() {
             let raw = &self.data[column[0]..column[1]];
             let x = i16::try_from(x).map_err(|_| Error::Invalid("save column"))?;
@@ -237,6 +254,40 @@ impl World {
             return Err(Error::Invalid("save chest slot"));
         }
         self.finish_sections(out, offsets, signs)
+    }
+
+    fn write_header(&self, out: &mut BytesMut, changes: HeaderChanges<'_>) -> Result<(), Error> {
+        out.extend_from_slice(&self.data[..self.offsets[1]]);
+        if changes.clock.is_none() && changes.angler.is_none() {
+            return Ok(());
+        }
+        let state = self.join_state()?;
+        if let Some(clock) = changes.clock {
+            if !clock.time.is_finite() {
+                return Err(Error::Invalid("non-finite world time"));
+            }
+            state.clock_offsets.write(out, clock);
+        }
+        if let Some(angler) = changes.angler {
+            let range = state.angler_range;
+            let tail = out.split_off(range.end + 5);
+            let saved_flag = out[range.end];
+            out.truncate(range.start);
+            out.put_i32_le(
+                angler
+                    .completed
+                    .len()
+                    .try_into()
+                    .map_err(|_| Error::Invalid("angler count"))?,
+            );
+            for name in &angler.completed {
+                terraria_binary::put_string(out, name);
+            }
+            out.put_u8(saved_flag);
+            out.put_i32_le(angler.quest);
+            out.unsplit(tail);
+        }
+        Ok(())
     }
 
     fn finish_sections(

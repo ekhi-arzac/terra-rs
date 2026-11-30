@@ -1,5 +1,6 @@
 //! Project the saved world header into the state sent before the first game tick.
 use super::{Error, World};
+use std::ops::Range;
 use terraria_binary::Reader;
 use terraria_protocol::WorldData;
 
@@ -18,9 +19,17 @@ fn count(value: i32) -> Result<usize, Error> {
     usize::try_from(value).map_err(|_| Error::Invalid("negative world header array count"))
 }
 
+#[derive(Clone, Default)]
+pub struct AnglerState {
+    pub quest: i32,
+    pub completed: Vec<String>,
+}
+
 pub struct JoinState {
     pub info: WorldData,
     pub(crate) clock_offsets: crate::clock::ClockOffsets,
+    pub(crate) angler_range: Range<usize>,
+    pub angler: AnglerState,
     pub banners: terraria_protocol::BannerState,
     pub shields: [u16; 4],
     pub cavern_monsters: [u16; 6],
@@ -100,11 +109,16 @@ impl World {
         r.i32()?; // Vanilla replaces cloudBGActive with a negative timer on load.
         let clouds = r.i16()? as u8;
         let wind = r.f32()?;
+        let angler_start = self.flags.end - r.0.len();
         let anglers = count(r.i32()?)?;
+        let mut completed = Vec::new();
         for _ in 0..anglers {
-            r.string()?;
+            completed.push(r.string()?.to_owned());
         }
-        r.take::<16>()?; // Rescues, daily quest, initial invasion size and cultist delay.
+        let angler_end = self.flags.end - r.0.len();
+        r.byte()?; // Rescued Angler.
+        let quest = r.i32()?;
+        r.take::<11>()?; // Other rescues, initial invasion size and cultist delay.
         let mut banners = terraria_protocol::BannerState::default();
         let kills = count(r.i16()?.into())?;
         for i in 0..kills {
@@ -324,6 +338,8 @@ impl World {
                 moondial: moondial_offset,
             },
             info,
+            angler_range: angler_start..angler_end,
+            angler: AnglerState { quest, completed },
             banners,
             shields,
             cavern_monsters: crate::cavern::cavern_monsters(meta.world_id),

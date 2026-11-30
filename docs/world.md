@@ -60,4 +60,6 @@ The clock checkpoint preserves fractional phase time as an f64, the day flag, mo
 
 Sign text changes keep their saved record slots. Opening a valid sign tile without a text record appends an empty record. A checkpoint writes changes to the sign section and adjusts following section offsets while retaining the following data bytes.
 
+The world header holds the Angler quest index and the names that completed it that day. A checkpoint updates the list and adjusts section offsets when the encoded names change its length. Dawn clears the list. The quest index stays at the value loaded from the world until an external save changes it.
+
 Liquid cell edits travel through the tile journal. Saving a dry cell omits the liquid field. Saving a filled cell preserves the type and amount alongside its other tile fields.

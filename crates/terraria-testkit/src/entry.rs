@@ -1,4 +1,4 @@
-use super::{Result, upload};
+use super::{Result, upload, upload_character};
 use std::collections::{BTreeMap, BTreeSet};
 use terraria_network::{read_frame, write_packet};
 use terraria_protocol::{Packet, Spawn};
@@ -10,8 +10,13 @@ pub(super) async fn run(
     log: &mut Vec<Packet>,
     personal: [i32; 2],
     capture_town: bool,
+    name: Option<&str>,
 ) -> Result<()> {
-    upload(stream, player).await?;
+    if let Some(name) = name {
+        upload_character(stream, player, name.to_owned()).await?;
+    } else {
+        upload(stream, player).await?;
+    }
     write_packet(stream, &Packet::RequestWorld).await?;
     let mut ancillary = BTreeMap::<u8, usize>::new();
     let frame = loop {
@@ -53,8 +58,10 @@ pub(super) async fn run(
             2 => return Err(format!("server closed entry: {:?}", Packet::decode(&frame)?).into()),
             23 | 54 if capture_town && !invited => log.push(Packet::decode(&frame)?),
             60 if capture_town => log.push(Packet::decode(&frame)?),
-            7 | 9 | 10 | 16 | 20 | 21 | 22 | 30 | 32 | 45 | 49 | 101 | 129 | 135 | 136 | 155
-            | 82 if frame.id != 82 || frame.payload.starts_with(&[11, 0, 0]) => {
+            7 | 9 | 10 | 16 | 20 | 21 | 22 | 30 | 32 | 45 | 49 | 74 | 101 | 129 | 135 | 136
+            | 155 | 82
+                if frame.id != 82 || frame.payload.starts_with(&[11, 0, 0]) =>
+            {
                 let p = Packet::decode(&frame)?;
                 match &p {
                     Packet::Status { count, .. } => {

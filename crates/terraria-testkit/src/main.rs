@@ -1,4 +1,5 @@
 //! Direct TCP probes. Keep reference and candidate isolated and idle for slot comparisons.
+mod angler;
 mod clock;
 mod construction;
 mod entry;
@@ -85,6 +86,10 @@ fn appearance(slot: u8) -> Appearance {
 }
 
 async fn upload(stream: &mut TcpStream, slot: u8) -> Result<()> {
+    upload_character(stream, slot, format!("Probe{slot}")).await
+}
+
+async fn upload_character(stream: &mut TcpStream, slot: u8, name: String) -> Result<()> {
     let v = Vitals {
         player: slot,
         current: 100,
@@ -92,7 +97,7 @@ async fn upload(stream: &mut TcpStream, slot: u8) -> Result<()> {
     };
     for p in [
         Packet::Appearance(Appearance {
-            name: format!("Probe{slot}"),
+            name,
             ..appearance(slot)
         }),
         Packet::ClientUuid("direct-tcp-probe".into()),
@@ -194,6 +199,7 @@ async fn probe(
                 &mut log,
                 spawn,
                 scenario == Scenario::Town,
+                None,
             )
             .await?;
             if scenario == Scenario::Town {
@@ -281,6 +287,7 @@ fn validate(scenario: Scenario, responses: &[Packet]) -> Result<()> {
                 Packet::Status { .. },
                 ..,
                 Packet::SpawnAllowed,
+                Packet::AnglerQuest { .. },
                 Packet::FinishedConnecting
             ]
         ),
@@ -356,6 +363,14 @@ async fn main() -> Result<()> {
         let password = env::var("TERRARIA_PROBE_PASSWORD").ok();
         let deadline = Duration::from_secs(30);
         match cmd.as_str() {
+            "angler-fixture" => return angler::prepare(Path::new(addr)),
+            "angler" | "angler-saved" => {
+                return timeout(
+                    deadline,
+                    angler::run(addr.parse()?, password.as_deref(), cmd == "angler-saved"),
+                )
+                .await?;
+            }
             "construction-fixture" => return construction::prepare(Path::new(addr)),
             "platforms" => {
                 return timeout(deadline, platforms::run(addr.parse()?, password.as_deref()))
@@ -430,7 +445,7 @@ async fn main() -> Result<()> {
         [cmd,addr,case] if cmd == "probe" => (addr,None,Scenario::parse(case)?,None),
         [cmd,a,b,case] if cmd == "compare" => (a,Some(b),Scenario::parse(case)?,None),
         [cmd,addr,path] if cmd == "capture-world" => (addr,None,Scenario::Join,Some(Path::new(path))),
-        _ => return Err("usage: terraria-testkit construction-fixture NEW_DIR | construction ADDR | platforms ADDR | liquid-fixture NEW_DIR | liquids ADDR | sign-fixture NEW_DIR | signs ADDR | clock ADDR | teams ADDR | respawn ADDR | hurt ADDR | projectiles ADDR | resources ADDR CHEST_X CHEST_Y | peers ADDR [ADDR] | probe ADDR CASE | compare REFERENCE CANDIDATE CASE | capture-world ADDR OUTPUT".into()),
+        _ => return Err("usage: terraria-testkit angler-fixture NEW_DIR | angler ADDR | angler-saved ADDR | construction-fixture NEW_DIR | construction ADDR | platforms ADDR | liquid-fixture NEW_DIR | liquids ADDR | sign-fixture NEW_DIR | signs ADDR | clock ADDR | teams ADDR | respawn ADDR | hurt ADDR | projectiles ADDR | resources ADDR CHEST_X CHEST_Y | peers ADDR [ADDR] | probe ADDR CASE | compare REFERENCE CANDIDATE CASE | capture-world ADDR OUTPUT".into()),
     };
     let password = env::var("TERRARIA_PROBE_PASSWORD").ok();
     let run = |address: SocketAddr| {

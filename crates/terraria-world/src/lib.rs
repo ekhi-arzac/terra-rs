@@ -5,7 +5,7 @@ pub use clock::WorldClock;
 mod npcs;
 pub use npcs::{Npc, TownNpc};
 mod join;
-pub use join::JoinState;
+pub use join::{AnglerState, JoinState};
 mod saving;
 pub use saving::ChestStack;
 mod sections;

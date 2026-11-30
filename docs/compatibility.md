@@ -200,3 +200,9 @@ The same probe also presses a one-tile switch three times on an ordinary wire ci
 The `terraria-testkit platforms ADDR` probe passed on the installed 1.4.6.1 server and Rust. It joins three players, bridges a section boundary with platforms, removes the middle piece, and confirms recovery of both a wooden platform and a style-2 platform. It also checks the two slope directions and the frame of a lower landing. The eight checked tiles in the saved worlds match after normalizing run-length and optional header bits. The loopback regression reloads the Rust checkpoint.
 
 To repeat, start both servers on separate copies of `docs/fixtures/entry-326.wld`. The implementation recognizes the 70 platform style IDs from the reference's item mapping. The current comparison covers styles 0 and 2 and ordinary terrain joins. Platform transitions around unusual adjacency, including exotic blocks or shaped supports, still need broader comparison.
+
+## Angler quest status
+
+The three-character `terraria-testkit angler ADDR` probe passed on the installed 1.4.6.1 server and Rust. It checks one returning character with a saved completion, one new completion reported twice, a third character with no completion, and a reconnect under the same name. The official server also loaded a copy of the Rust checkpoint and returned both completion flags to `terraria-testkit angler-saved ADDR`.
+
+Create separate disposable fixtures with `terraria-testkit angler-fixture NEW_DIR` and start each server on its own `angler.wld`. The Rust clock regression verifies that completion records clear at dawn and persist through dusk. Daily quest selection and reward logic remain incomplete.

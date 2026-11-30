@@ -14,7 +14,7 @@ use terraria_protocol::{
     section::{SECTION_HEIGHT, SECTION_WIDTH},
 };
 use terraria_protocol::{TilePatch, section::section_tile};
-use terraria_world::{ChestStack, Tile, World};
+use terraria_world::{AnglerState, ChestStack, Tile, World};
 use tokio::{
     io::{AsyncWrite, AsyncWriteExt},
     sync::Semaphore,
@@ -66,6 +66,8 @@ struct TileEdit {
 #[derive(Default)]
 struct WorldEdits {
     clock: terraria_world::WorldClock,
+    angler: AnglerState,
+    angler_revision: u64,
     phase_revision: u64,
     content_revision: u64,
     tiles: BTreeMap<[u16; 2], BTreeMap<[i16; 2], TileEdit>>,
@@ -109,9 +111,11 @@ impl LoadedWorld {
             Default::default()
         };
         let clock = edits.clock;
+        let angler = (edits.angler_revision > checkpoint.revision).then(|| edits.angler.clone());
         drop(edits);
         let base = checkpoint.published.as_ref().unwrap_or(&self.source);
-        let updated = base.checkpoint_with_signs(&blocks, &containers, &signs, clock)?;
+        let updated =
+            base.checkpoint_with_state(&blocks, &containers, &signs, clock, angler.as_ref())?;
         base.publish_edits(&updated, path)?;
         checkpoint.published = Some(updated);
         checkpoint.revision = revision;
@@ -159,6 +163,7 @@ impl LoadedWorld {
                 containers,
                 signs,
                 clock,
+                angler: state.angler,
                 ..Default::default()
             }),
             source,
@@ -170,7 +175,23 @@ impl LoadedWorld {
         edits.clock.apply(info);
         edits.revision
     }
-    pub fn advance_time(&self) -> Option<Packet> {
+    pub fn angler_quest(&self, name: &str) -> Packet {
+        let edits = self.edits.read().unwrap();
+        Packet::AnglerQuest {
+            quest: edits.angler.quest as u8,
+            completed: edits.angler.completed.iter().any(|player| player == name),
+        }
+    }
+    pub fn finish_angler_quest(&self, name: &str) {
+        let mut edits = self.edits.write().unwrap();
+        if edits.angler.completed.iter().any(|player| player == name) {
+            return;
+        }
+        edits.angler.completed.push(name.to_owned());
+        edits.revision += 1;
+        edits.angler_revision = edits.revision;
+    }
+    pub fn advance_time(&self) -> Option<(Packet, bool)> {
         let mut edits = self.edits.write().unwrap();
         let previous = edits.clock;
         let transition = edits.clock.tick(self.time_rate);
@@ -181,7 +202,12 @@ impl LoadedWorld {
         if !transition {
             return None;
         }
-        Some(self.clock_update(&mut edits))
+        let dawn = edits.clock.daytime;
+        if dawn && !edits.angler.completed.is_empty() {
+            edits.angler.completed.clear();
+            edits.angler_revision = edits.revision;
+        }
+        Some((self.clock_update(&mut edits), dawn))
     }
     pub fn activate_dial(&self, dusk: bool) -> Option<Packet> {
         let mut edits = self.edits.write().unwrap();

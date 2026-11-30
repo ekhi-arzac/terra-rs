@@ -533,8 +533,15 @@ impl Roster {
     }
     fn simulate_tick(&mut self) -> Result<(), ProtocolError> {
         if let Some(world) = &self.world
-            && let Some(update) = world.advance_time()
+            && let Some((update, dawn)) = world.advance_time()
         {
+            if dawn {
+                for peer in self.peers.values_mut() {
+                    if let Some(appearance) = &peer.character.appearance {
+                        peer.queue(world.angler_quest(&appearance.name).encode()?);
+                    }
+                }
+            }
             self.send(None, update.encode()?);
         }
         Ok(())
@@ -573,6 +580,9 @@ impl Roster {
                 if let Some(world) = &self.world {
                     for resident in &world.residents {
                         roster.extend_from_slice(&resident.home.encode()?);
+                    }
+                    if let Some(appearance) = &player.character.appearance {
+                        roster.extend_from_slice(&world.angler_quest(&appearance.name).encode()?);
                     }
                 }
                 roster.extend_from_slice(&Packet::FinishedConnecting.encode()?);
@@ -646,6 +656,13 @@ impl Roster {
                     return Ok(());
                 }
                 match packet {
+                    Packet::AnglerQuestFinished => {
+                        if let (Some(world), Some(appearance)) =
+                            (&self.world, &peer.character.appearance)
+                        {
+                            world.finish_angler_quest(&appearance.name);
+                        }
+                    }
                     Packet::HitSwitch(position) => self.hit_switch(slot, position)?,
                     Packet::LiquidUpdate(change) => {
                         if let Some(reply) =
@@ -1282,6 +1299,7 @@ fn update(frame: &terraria_protocol::Frame, slot: u8) -> Result<Packet, Protocol
             | 56
             | 59
             | 69
+            | 75
             | 79
             | 82
             | 117
@@ -1316,6 +1334,7 @@ fn update(frame: &terraria_protocol::Frame, slot: u8) -> Result<Packet, Protocol
         | Packet::RequestNpcName(_)
         | Packet::RequestChest(_)
         | Packet::RequestSign(_)
+        | Packet::AnglerQuestFinished
         | Packet::HitSwitch(_)
         | Packet::SignText { .. }
         | Packet::LiquidUpdate(_)

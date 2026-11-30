@@ -104,7 +104,7 @@ pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<i32>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use terraria_world::{World, WorldClock};
+    use terraria_world::{AnglerState, World, WorldClock};
     use tokio::{
         net::TcpListener,
         sync::oneshot,
@@ -120,7 +120,17 @@ mod tests {
             moon_phase: 7,
             ..Default::default()
         };
-        let world = fixture.checkpoint(&Default::default(), &Default::default(), clock)?;
+        let angler = AnglerState {
+            quest: 8,
+            completed: vec!["Probe0".into()],
+        };
+        let world = fixture.checkpoint_with_state(
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+            clock,
+            Some(&angler),
+        )?;
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("clock.wld");
         world.save(&path)?;
@@ -143,6 +153,9 @@ mod tests {
         stop.send(()).unwrap();
         server.await??;
         let saved = World::load(path)?;
+        let saved_angler = saved.join_state()?.angler;
+        assert_eq!(saved_angler.quest, angler.quest);
+        assert_eq!(saved_angler.completed.is_empty(), !daytime);
         let end = WorldClock::from_world(saved.metadata().time, &saved.world_data()?);
         assert_eq!(end.daytime, !daytime);
         assert_eq!(
