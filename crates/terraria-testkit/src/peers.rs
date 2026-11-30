@@ -86,6 +86,31 @@ pub(super) async fn observe(stream: &mut TcpStream, expected: &Packet) -> Result
     }
     Err("observation limit exceeded".into())
 }
+
+pub(super) async fn town_chat(addr: SocketAddr, password: Option<&str>, npc: i16) -> Result<()> {
+    let (mut observer, observer_slot, _, _) = join(addr, password).await?;
+    let (mut speaker, speaker_slot, _, _) = join(addr, password).await?;
+    for target in [npc, -1] {
+        write_packet(
+            &mut speaker,
+            &Packet::NpcConversation {
+                player: observer_slot,
+                npc: target,
+            },
+        )
+        .await?;
+        observe(
+            &mut observer,
+            &Packet::NpcConversation {
+                player: speaker_slot,
+                npc: target,
+            },
+        )
+        .await?;
+    }
+    println!("The observer saw player {speaker_slot} start and end a conversation with NPC {npc}.");
+    Ok(())
+}
 pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<()> {
     println!("Testing two players at {addr}");
     let (mut observer, first, _, _) = join(addr, password).await?;

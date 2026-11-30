@@ -144,6 +144,8 @@ cargo run -p terraria-testkit -- compare 127.0.0.1:1242 127.0.0.1:1240 town
 
 The installed 1.4.6.1 server and Rust matched all 116 observations from an official save containing 29 residents. Each slot matched on its initial NPC state, buffs, name and variation, and housing. The probe groups duplicate section and spawn announcements by slot. A loopback regression checks the saved Guide and Old Man on two successive joins. An additional fixture with an invalid house assigned in open terrain exposed a difference. The official server marked the occupant homeless while Rust reported the saved room assignment. Live room validation, relocation, town AI, spawning and combat remain pending.
 
+On both servers, `terraria-testkit town-chat ADDR 1` verified that a second player receives the start and end of a conversation with the Guide in the compact fixture. The relay correctly identifies the sending player when the packet carries the observer's slot. The comparison covers the conversation message and has no dependency on shop or bestiary state.
+
 The two-player resource probe also renames an open chest on close, observes the name from another socket, looks it up by position and checks the next join’s section metadata. The sequence passed on Rust and the official 1.4.6.1 server. The Rust loopback test reloads the name and stack from the saved world.
 
 

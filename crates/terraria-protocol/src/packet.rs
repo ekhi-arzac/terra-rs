@@ -123,6 +123,10 @@ pub enum Packet {
         buffs: Vec<(u16, u16)>,
     },
     RequestNpcName(i16),
+    NpcConversation {
+        player: u8,
+        npc: i16,
+    },
     UseTimeDial {
         player: u8,
         dusk: bool,
@@ -261,6 +265,7 @@ impl Packet {
             Self::NpcSync(_) => 23,
             Self::NpcBuffs { .. } => 54,
             Self::RequestNpcName(_) | Self::NpcName { .. } => 56,
+            Self::NpcConversation { .. } => 40,
             Self::UseTimeDial { .. } => 51,
             Self::NpcHome { .. } => 60,
             Self::AnglerQuest { .. } => 74,
@@ -513,6 +518,10 @@ impl Packet {
                 stack: r.i16()?,
                 prefix: r.byte()?,
                 item: r.i16()?,
+            },
+            40 => Self::NpcConversation {
+                player: r.byte()?,
+                npc: r.i16()?,
             },
             74 if !from_client => Self::AnglerQuest {
                 quest: r.byte()?,
@@ -929,6 +938,10 @@ impl Packet {
             Self::AnglerQuest { quest, completed } => {
                 out.put_u8(*quest);
                 out.put_u8(u8::from(*completed));
+            }
+            Self::NpcConversation { player, npc } => {
+                out.put_u8(*player);
+                out.put_i16_le(*npc);
             }
             Self::RequestWorld
             | Self::RequestPassword

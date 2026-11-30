@@ -789,6 +789,18 @@ impl Roster {
                             peer.queue(resident.name.encode()?);
                         }
                     }
+                    Packet::NpcConversation { npc, .. } => {
+                        if npc == -1
+                            || self.world.as_ref().is_some_and(|world| {
+                                world
+                                    .residents
+                                    .iter()
+                                    .any(|r| i16::from(r.sync.slot) == npc)
+                            })
+                        {
+                            self.send(Some(slot), packet.encode()?);
+                        }
+                    }
                     Packet::DoorToggle {
                         action,
                         position,
@@ -1289,6 +1301,7 @@ fn update(frame: &terraria_protocol::Frame, slot: u8) -> Result<Packet, Protocol
             | 34
             | 36
             | 39
+            | 40
             | 42
             | 45
             | 46
@@ -1314,6 +1327,7 @@ fn update(frame: &terraria_protocol::Frame, slot: u8) -> Result<Packet, Protocol
     let mut packet = Packet::decode_client(frame)?;
     match &mut packet {
         Packet::PlayerZones { player, .. }
+        | Packet::NpcConversation { player, .. }
         | Packet::UseTimeDial { player, .. }
         | Packet::PlayerPvp { player, .. }
         | Packet::PlayerTeam { player, .. } => *player = slot,
