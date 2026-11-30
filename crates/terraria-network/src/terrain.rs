@@ -275,16 +275,16 @@ impl LoadedWorld {
     pub fn commit_chest(
         &self,
         origin: [i16; 2],
-        place: bool,
+        action: u8,
         changes: &[([i16; 2], Tile)],
         bounds: TileBounds,
     ) -> Option<i16> {
         let mut edits = self.edits.write().unwrap();
         let rev = edits.revision + 1;
-        let id = if place {
+        let id = if action.is_multiple_of(2) {
             edits.containers.create(origin, rev)
         } else {
-            edits.containers.remove_empty(origin, rev)
+            edits.containers.remove_empty(origin, rev, action)
         }?;
         Self::record_tiles(&mut edits, changes, Some(bounds));
         Some(id)

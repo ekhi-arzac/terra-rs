@@ -153,6 +153,12 @@ The two-player resource probe also renames an open chest on close, observes the 
 
 On the installed official 1.4.6.1 server and Rust, a newly placed regular wooden chest exposed 40 slots, protected its supports and returned item 48 on empty removal. The Rust loopback regression interleaves two players, removal, slot reuse and an online save. It reloads the remaining chest by position and checks its contents after the file compacts the chest list.
 
+## Styled chests and dressers
+
+The three-player `terraria-testkit containers ADDR` probe passed on the installed official 1.4.6.1 server and Rust. It checks placement and recovery for tile 21 style 3, tile 467 style 37 and tile 88 style 64. Both servers keep full containers and their supports in place. The dresser straddles a section boundary. A late join receives all three sets of frames, names and stored stacks. The saved worlds matched on the three container records and on block, frame, wall, paint and liquid data in the 21 checked tiles.
+
+Generate separate fixtures with `terraria-testkit container-fixture NEW_DIR` and run each server on its own `containers.wld`. The drop map covers 155 frame styles from the installed version, including locked variants found in existing saves. Placement supports 144 unlocked styles on ordinary solid surfaces. The probe covers three of those styles. Lock transitions and dresser clothing selection remain incomplete.
+
 ## World clock and enchanted dials
 
 Two headless players observed natural dawn and dusk on the installed official 1.4.6.1 server and Rust. Both received tick zero at each transition. Phase 7 wrapped to 0 at dawn and stayed 7 at dusk. The clock probe also activated the sundial and moondial in separate runs on both servers. Both sockets observed cooldown 8 on use, cooldown 7 on transition, and a later join saw the updated phase and cooldown. To repeat, start each server on a separate disposable world saved shortly before the boundary, with the corresponding dial ready.

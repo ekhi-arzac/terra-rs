@@ -9,9 +9,9 @@ use terraria_network::{read_frame, write_packet};
 use terraria_protocol::{DroppedItem, Movement, NEW_ITEM, Packet};
 use tokio::net::TcpStream;
 
-async fn next(stream: &mut TcpStream, id: u8) -> Result<Packet> {
+pub(super) async fn next(stream: &mut TcpStream, id: u8) -> Result<Packet> {
     loop {
-        let f = read_frame(stream).await?.ok_or("EOF during item probe")?;
+        let f = read_frame(stream).await?.ok_or("EOF waiting for packet")?;
         if f.id == 2 {
             return Err(format!("kick: {:?}", Packet::decode(&f)?).into());
         }

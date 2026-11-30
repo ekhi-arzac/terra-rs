@@ -2,6 +2,7 @@
 mod construction;
 mod death;
 mod teams;
+use crate::containers::{ContainerKind, ContainerLayout};
 use crate::doors::{self, Door};
 use crate::drops::Drops;
 use crate::platforms;
@@ -291,20 +292,26 @@ impl Roster {
         style: i16,
         drop_item: bool,
     ) -> Result<bool, ProtocolError> {
-        use crate::containers::{chest_cells, wooden_chest_origin};
         let Some(world) = self.world.clone() else {
             return Ok(false);
         };
-        let place = action == 0;
-        let origin = match action {
-            0 if style == 0 => pos[1].checked_sub(1).map(|y| [pos[0], y]),
-            1 => wooden_chest_origin(&world, pos),
-            _ => None,
-        };
-        let Some(origin) = origin else {
+        let Some(kind) = ContainerKind::for_action(action) else {
             return Ok(false);
         };
-        let Some(before) = chest_cells(&world, origin) else {
+        let place = action.is_multiple_of(2);
+        let layout = if place {
+            ContainerLayout::placement(kind, pos, style)
+        } else {
+            ContainerLayout::locate(&world, pos).filter(|layout| layout.kind == kind)
+        };
+        let Some(layout) = layout else {
+            return Ok(false);
+        };
+        let Some(item) = kind.drop_item(layout.style) else {
+            return Ok(false);
+        };
+        let origin = layout.origin;
+        let Some(before) = layout.cells(&world) else {
             return Ok(false);
         };
         let Some(actor) = self.peers.get(&slot) else {
@@ -319,7 +326,7 @@ impl Roster {
                 tile.block.is_none_or(is_ground_cover)
                     && !matches!(tile.liquid, Some((terraria_world::Liquid::Lava, _)))
             } else {
-                wooden_chest_origin(&world, cell) == Some(origin)
+                ContainerLayout::locate(&world, cell) == Some(layout)
             }
         }) && if place {
             before
@@ -338,21 +345,21 @@ impl Roster {
             let changes = before
                 .iter()
                 .map(|&(cell, tile)| {
-                    let mut tile = LoadedWorld::with_block(tile, place.then_some(21));
+                    let mut tile = LoadedWorld::with_block(tile, place.then_some(kind.block()));
                     if place {
-                        tile.frame = Some(((cell[0] - origin[0]) * 18, (cell[1] - origin[1]) * 18));
+                        tile.frame = Some(layout.frame(cell));
                     }
                     (cell, tile)
                 })
                 .collect::<Vec<_>>();
             let (bounds, patch) = world.footprint_patch(&changes)?;
-            if let Some(chest) = world.commit_chest(origin, place, &changes, bounds) {
+            if let Some(chest) = world.commit_chest(origin, action, &changes, bounds) {
                 let mut batch = BytesMut::new();
                 batch.extend_from_slice(
                     &Packet::ChestUpdate {
                         action,
                         position: if place { pos } else { origin },
-                        style: 0,
+                        style: if place { style } else { 0 },
                         chest,
                     }
                     .encode()?,
@@ -360,7 +367,7 @@ impl Roster {
                 batch.extend_from_slice(&patch);
                 self.send_footprint(&changes, batch.freeze());
                 if !place && drop_item {
-                    self.spawn_resource(slot, origin, 48, 1)?;
+                    self.spawn_resource(slot, origin, item, 1)?;
                 }
                 return Ok(true);
             }
@@ -381,8 +388,8 @@ impl Roster {
         // A rejected prediction can locally remove an occupied chest. Restore its index and contents.
         let mut overlapping = BTreeSet::new();
         for &(cell, _) in &before {
-            if let Some(pos) = wooden_chest_origin(&world, cell)
-                && let Some(chest) = world.chest_at(pos)
+            if let Some(overlap) = ContainerLayout::locate(&world, cell)
+                && let Some(chest) = world.chest_at(overlap.origin)
             {
                 overlapping.insert(chest);
             }
@@ -400,7 +407,7 @@ impl Roster {
             actor.queue(correction.freeze());
         }
         if place && drop_item {
-            self.spawn_resource(slot, pos, 48, 1)?;
+            self.spawn_resource(slot, pos, item, 1)?;
         }
         Ok(false)
     }
@@ -911,10 +918,15 @@ impl Roster {
                             // Redundant cuts against air have no state to repair.
                             return Ok(());
                         }
-                        if breaking
-                            && crate::containers::wooden_chest_origin(&world, position).is_some()
+                        if breaking && let Some(layout) = ContainerLayout::locate(&world, position)
                         {
-                            let removed = self.chest_update(slot, 1, position, 0, action != 4)?;
+                            let removed = self.chest_update(
+                                slot,
+                                layout.kind.removal_action(),
+                                position,
+                                0,
+                                action != 4,
+                            )?;
                             if action == 20
                                 && let Some(peer) = self.peers.get_mut(&slot)
                             {
@@ -922,13 +934,7 @@ impl Roster {
                             }
                             return Ok(());
                         }
-                        if breaking
-                            && let Some(y) = position[1].checked_sub(2)
-                            && [Some(position[0]), position[0].checked_sub(1)]
-                                .into_iter()
-                                .flatten()
-                                .any(|x| world.chest_at([x, y]).is_some())
-                        {
+                        if breaking && ContainerLayout::above_floor(&world, position) {
                             if action == 20 {
                                 peer.queue(tile_break_result(position, true)?);
                             }

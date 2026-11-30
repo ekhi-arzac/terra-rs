@@ -1,4 +1,4 @@
-//! The active chest indices remain stable when a world save compacts its chest records.
+//! Container layouts and stable session indices for shared storage.
 use crate::terrain::LoadedWorld;
 use bytes::BytesMut;
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,7 +11,7 @@ pub(super) struct Containers {
     positions: BTreeMap<[i16; 2], i16>,
     sections: BTreeMap<[u16; 2], BTreeSet<i16>>,
     dirty: BTreeMap<(i32, i32), u64>,
-    removals: BTreeMap<([i16; 2], i16), u64>,
+    removals: BTreeMap<([i16; 2], i16), (u64, u8)>,
 }
 
 impl Containers {
@@ -58,7 +58,7 @@ impl Containers {
         self.dirty.insert(position, rev);
         Some(id)
     }
-    pub fn remove_empty(&mut self, pos: [i16; 2], rev: u64) -> Option<i16> {
+    pub fn remove_empty(&mut self, pos: [i16; 2], rev: u64, action: u8) -> Option<i16> {
         let id = self.at(pos)?;
         if !self.entries.get(&id)?.items.is_empty() {
             return None;
@@ -69,7 +69,7 @@ impl Containers {
             ids.remove(&id);
         }
         self.dirty.insert(chest.position, rev);
-        self.removals.insert((pos, id), rev);
+        self.removals.insert((pos, id), (rev, action));
         Some(id)
     }
     pub fn removed_since(
@@ -78,11 +78,11 @@ impl Containers {
         sent: &BTreeSet<[u16; 2]>,
         out: &mut BytesMut,
     ) -> Result<(), Error> {
-        for (&(pos, id), &revision) in &self.removals {
+        for (&(pos, id), &(revision, action)) in &self.removals {
             if revision > since && sent.contains(&LoadedWorld::section_at(pos)) {
                 out.extend_from_slice(
                     &Packet::ChestUpdate {
-                        action: 1,
+                        action,
                         position: pos,
                         style: 0,
                         chest: id,
@@ -230,25 +230,154 @@ impl Containers {
     }
 }
 
-pub(super) fn wooden_chest_origin(world: &LoadedWorld, hit: [i16; 2]) -> Option<[i16; 2]> {
-    let tile = world.tile(hit)?;
-    if tile.block != Some(21) {
-        return None;
-    }
-    let (x, y) = tile.frame?;
-    if !matches!(x, 0 | 18) || !matches!(y, 0 | 18) {
-        return None;
-    }
-    Some([hit[0].checked_sub(x / 18)?, hit[1].checked_sub(y / 18)?])
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ContainerKind {
+    Chest,
+    Dresser,
+    ExtendedChest,
 }
 
-pub(super) fn chest_cells(world: &LoadedWorld, origin: [i16; 2]) -> Option<crate::stations::Cells> {
-    let mut cells = Vec::with_capacity(4);
-    for dx in 0..2 {
-        for dy in 0..2 {
-            let pos = [origin[0].checked_add(dx)?, origin[1].checked_add(dy)?];
-            cells.push((pos, world.tile(pos)?));
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct ContainerLayout {
+    pub kind: ContainerKind,
+    pub style: i16,
+    pub origin: [i16; 2],
+}
+
+// Item IDs returned by the release-329 container drop lookups, in frame order.
+const CHESTS: [i16; 52] = [
+    48, 306, 306, 328, 328, 343, 348, 625, 626, 627, 680, 681, 831, 838, 914, 952, 1142, 1298,
+    1528, 1529, 1530, 1531, 1532, 1528, 1529, 1530, 1531, 1532, 2230, 2249, 2250, 2526, 2544, 2559,
+    2574, 2612, 2612, 2613, 2613, 2614, 2614, 2615, 2616, 2617, 2618, 2619, 2620, 2748, 2814, 3180,
+    3125, 3181,
+];
+const EXTENDED_CHESTS: [i16; 38] = [
+    3884, 3885, 3939, 3965, 3988, 4153, 4174, 4195, 4216, 4265, 4267, 4574, 4712, 4712, 5156, 5177,
+    5198, 5556, 5609, 5697, 5720, 5745, 5763, 5784, 5805, 5826, 5846, 5865, 5886, 5905, 5939, 5962,
+    5982, 6005, 6028, 6051, 6074, 6118,
+];
+const DRESSERS: [i16; 65] = [
+    334, 647, 648, 649, 918, 2386, 2387, 2388, 2389, 2390, 2391, 2392, 2393, 2394, 2395, 2396,
+    2529, 2545, 2562, 2577, 2637, 2638, 2639, 2640, 2816, 3132, 3134, 3133, 3911, 3912, 3913, 3914,
+    3934, 3968, 4148, 4169, 4190, 4211, 4301, 4569, 5151, 5172, 5193, 5551, 5604, 5692, 5715, 5741,
+    5766, 5787, 5808, 5829, 5848, 5868, 5888, 5908, 5942, 5965, 5985, 6008, 6031, 6054, 6077, 6099,
+    6121,
+];
+
+impl ContainerKind {
+    pub fn for_action(action: u8) -> Option<Self> {
+        match action {
+            0 | 1 => Some(Self::Chest),
+            2 | 3 => Some(Self::Dresser),
+            4 | 5 => Some(Self::ExtendedChest),
+            _ => None,
         }
     }
-    Some(cells)
+
+    pub fn removal_action(self) -> u8 {
+        match self {
+            Self::Chest => 1,
+            Self::Dresser => 3,
+            Self::ExtendedChest => 5,
+        }
+    }
+
+    pub fn block(self) -> u16 {
+        match self {
+            Self::Chest => 21,
+            Self::Dresser => 88,
+            Self::ExtendedChest => 467,
+        }
+    }
+
+    fn width(self) -> i16 {
+        if self == Self::Dresser { 3 } else { 2 }
+    }
+
+    fn locked(self, style: i16) -> bool {
+        match self {
+            Self::Chest => matches!(style, 2 | 4 | 23..=27 | 36 | 38 | 40),
+            Self::ExtendedChest => style == 13,
+            Self::Dresser => false,
+        }
+    }
+
+    pub fn drop_item(self, style: i16) -> Option<i16> {
+        let items: &[i16] = match self {
+            Self::Chest => &CHESTS,
+            Self::Dresser => &DRESSERS,
+            Self::ExtendedChest => &EXTENDED_CHESTS,
+        };
+        items.get(usize::try_from(style).ok()?).copied()
+    }
+}
+
+impl ContainerLayout {
+    pub fn placement(kind: ContainerKind, [x, y]: [i16; 2], style: i16) -> Option<Self> {
+        kind.drop_item(style)?;
+        if kind.locked(style) {
+            return None;
+        }
+        Some(Self {
+            kind,
+            style,
+            origin: [
+                x.checked_sub(i16::from(kind == ContainerKind::Dresser))?,
+                y.checked_sub(1)?,
+            ],
+        })
+    }
+
+    pub fn locate(world: &LoadedWorld, hit: [i16; 2]) -> Option<Self> {
+        let tile = world.tile(hit)?;
+        let kind = match tile.block? {
+            21 => ContainerKind::Chest,
+            88 => ContainerKind::Dresser,
+            467 => ContainerKind::ExtendedChest,
+            _ => return None,
+        };
+        let (x, y) = tile.frame?;
+        if x < 0 || x % 18 != 0 || !matches!(y, 0 | 18) {
+            return None;
+        }
+        let column = x / 18;
+        Some(Self {
+            kind,
+            style: column / kind.width(),
+            origin: [
+                hit[0].checked_sub(column % kind.width())?,
+                hit[1].checked_sub(y / 18)?,
+            ],
+        })
+    }
+
+    pub fn cells(self, world: &LoadedWorld) -> Option<crate::stations::Cells> {
+        let mut cells = Vec::with_capacity((self.kind.width() * 2) as usize);
+        for dx in 0..self.kind.width() {
+            for dy in 0..2 {
+                let pos = [
+                    self.origin[0].checked_add(dx)?,
+                    self.origin[1].checked_add(dy)?,
+                ];
+                cells.push((pos, world.tile(pos)?));
+            }
+        }
+        Some(cells)
+    }
+
+    pub fn frame(self, cell: [i16; 2]) -> (i16, i16) {
+        (
+            (self.style * self.kind.width() + (cell[0] - self.origin[0])) * 18,
+            (cell[1] - self.origin[1]) * 18,
+        )
+    }
+
+    pub fn above_floor(world: &LoadedWorld, [x, y]: [i16; 2]) -> bool {
+        y.checked_sub(1)
+            .and_then(|row| Self::locate(world, [x, row]))
+            .is_some_and(|layout| {
+                i32::from(layout.origin[1]) + 2 == i32::from(y)
+                    && world.chest_at(layout.origin).is_some()
+            })
+    }
 }
