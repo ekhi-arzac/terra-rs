@@ -120,7 +120,9 @@ Create independent worlds with `terraria-testkit quick-stack-fixture NEW_DIR` an
 
 The three-player `terraria-testkit drops ADDR` probe passed on Rust and the installed 1.4.6.1 server. A dirt stack settles on stone, then reaches a platform after the stone is mined. A thrown wood stack stops against a stone wall and a floating item holds its original position. Late joins verify the three item slots and settled velocities. The active observer sees the dirt stack disappear on pickup. The Rust loopback regression also waits for both server position corrections.
 
-Create separate fixtures with `terraria-testkit drop-fixture NEW_DIR` and use their `drops.wld` files. The Rust simulation covers dry drops, flat common terrain and one-way platforms. Half-block and slope collision, wet and shimmer movement, stack merging and conveyor motion remain incomplete.
+The four-client `terraria-testkit drops-shaped ADDR` probe also matched the settled positions and zero velocities of seven dry drops on a half-block, all four stone slopes and both stair directions. After one slope became a half-block, the drop settled two pixels lower. A connected Rust observer received the correction, and the next entrant saw the new height on both implementations. Both shutdown saves contained the same hammered half-block and the same cleared tile from the flat-terrain scenario. The comparison ignores the world-file run-length bits when comparing individual tiles.
+
+Create separate fixtures with `terraria-testkit drop-fixture NEW_DIR` and use their `drops.wld` files. The shape probe changes the fixture, so start with a fresh copy for each run. Continuous trajectories on connected ramps, liquid and shimmer movement, stack merging and conveyor motion remain open.
 
 ## Terraria 1.4.6 PC direct-IP
 

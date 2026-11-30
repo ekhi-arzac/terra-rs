@@ -1,6 +1,7 @@
 //! Compare committed item positions after settling and after a terrain edit.
 use super::{
     Result,
+    entry::visible_tile,
     peers::{join, join_capturing, observe},
     resources::next,
 };
@@ -15,6 +16,77 @@ const FIRST_FLOOR: i16 = 222;
 const LOWER_FLOOR: i16 = 228;
 const DROP_ROW: i16 = 216;
 const WALL_COLUMN: i16 = COLUMN + 7;
+
+struct DropCase {
+    column: i16,
+    block: u16,
+    shape: u8,
+    horizontal_offset: f32,
+    item: i16,
+    landing_offset: f32,
+}
+
+const HAMMERED_COLUMN: i16 = 2215;
+
+// The horizontal offsets put opposite corners of the item box on the floor slopes.
+const SHAPES: [DropCase; 7] = [
+    DropCase {
+        column: 2211,
+        block: 1,
+        shape: 1,
+        horizontal_offset: 6.,
+        item: 2,
+        landing_offset: 8.,
+    },
+    DropCase {
+        column: HAMMERED_COLUMN,
+        block: 1,
+        shape: 2,
+        horizontal_offset: 6.,
+        item: 3,
+        landing_offset: 6.,
+    },
+    DropCase {
+        column: 2219,
+        block: 1,
+        shape: 3,
+        horizontal_offset: -6.,
+        item: 9,
+        landing_offset: 6.,
+    },
+    DropCase {
+        column: 2223,
+        block: 1,
+        shape: 4,
+        horizontal_offset: 6.,
+        item: 8,
+        landing_offset: 0.,
+    },
+    DropCase {
+        column: 2227,
+        block: 1,
+        shape: 5,
+        horizontal_offset: -6.,
+        item: 26,
+        landing_offset: 0.,
+    },
+    DropCase {
+        column: 2231,
+        block: 19,
+        shape: 2,
+        horizontal_offset: 6.,
+        item: 30,
+        landing_offset: 6.,
+    },
+    DropCase {
+        column: 2235,
+        block: 19,
+        shape: 3,
+        horizontal_offset: -6.,
+        item: 11,
+        landing_offset: 6.,
+    },
+];
 
 fn fixture() -> Result<World> {
     let world = World::parse(include_bytes!("../../../docs/fixtures/entry-326.wld").to_vec())?;
@@ -45,6 +117,34 @@ fn fixture() -> Result<World> {
             tiles.insert([x, y], tile);
         }
     }
+    for DropCase {
+        column,
+        block,
+        shape,
+        ..
+    } in SHAPES
+    {
+        for x in column - 1..=column + 1 {
+            for y in DROP_ROW - 2..=LOWER_FLOOR {
+                tiles.insert(
+                    [x, y],
+                    match y {
+                        FIRST_FLOOR if x == column => Tile {
+                            block: Some(block),
+                            frame: (block == 19).then_some((if shape == 2 { 144 } else { 108 }, 0)),
+                            flags: [0, shape << 4, 0, 0],
+                            ..Tile::default()
+                        },
+                        LOWER_FLOOR => Tile {
+                            block: Some(1),
+                            ..Tile::default()
+                        },
+                        _ => Tile::default(),
+                    },
+                );
+            }
+        }
+    }
     Ok(world.with_edits(&tiles, &Default::default())?)
 }
 
@@ -59,6 +159,15 @@ async fn spawn(
     velocity: [f32; 2],
 ) -> Result<DroppedItem> {
     let position = [column, DROP_ROW].map(|n| f32::from(n) * 16.);
+    spawn_at(socket, position, item, velocity).await
+}
+
+async fn spawn_at(
+    socket: &mut TcpStream,
+    position: [f32; 2],
+    item: i16,
+    velocity: [f32; 2],
+) -> Result<DroppedItem> {
     write_packet(
         socket,
         &Packet::DroppedItem(DroppedItem {
@@ -84,6 +193,92 @@ async fn spawn(
             return Ok(spawned);
         }
     }
+}
+
+pub(super) async fn run_shaped(
+    address: SocketAddr,
+    password: Option<&str>,
+    check_correction: bool,
+) -> Result<()> {
+    let (mut actor, _, _, _) = join(address, password).await?;
+    let (mut observer, _, _, _) = join(address, password).await?;
+    let mut expected = Vec::new();
+    for case in SHAPES {
+        let start = [
+            f32::from(case.column) * 16. + case.horizontal_offset,
+            f32::from(DROP_ROW) * 16.,
+        ];
+        let drop = spawn_at(&mut actor, start, case.item, [0.; 2]).await?;
+        expected.push(DroppedItem {
+            position: [
+                start[0],
+                f32::from(FIRST_FLOOR - 1) * 16. + case.landing_offset,
+            ],
+            ..drop
+        });
+    }
+    sleep(Duration::from_millis(1200)).await;
+    let mut log = Vec::new();
+    let (_late, _, _, _) = join_capturing(address, password, &mut log).await?;
+    check_settled(&log, &expected)?;
+
+    let support = [HAMMERED_COLUMN, FIRST_FLOOR];
+    write_packet(
+        &mut actor,
+        &Packet::TileChange {
+            action: 23,
+            position: support,
+            value: 0,
+            style: 0,
+        },
+    )
+    .await?;
+    let changed = &mut expected[1];
+    changed.position[1] = f32::from(FIRST_FLOOR - 1) * 16. + 8.;
+    if check_correction {
+        observe(
+            &mut observer,
+            &Packet::ItemPosition {
+                slot: changed.slot,
+                position: changed.position,
+            },
+        )
+        .await?;
+    } else {
+        sleep(Duration::from_millis(300)).await;
+    }
+    let mut after = Vec::new();
+    let (_later, _, _, _) = join_capturing(address, password, &mut after).await?;
+    if visible_tile(&after, support).map(|tile| tile.flags[1] & 0x70) != Some(0x10) {
+        return Err("the later entrant missed the hammered half-block".into());
+    }
+    check_settled(&after, &expected)?;
+    println!(
+        "Verified settled drops on a half-block, four stone slopes and both stair directions, and resettling after hammering a support."
+    );
+    Ok(())
+}
+
+fn check_settled(log: &[Packet], expected: &[DroppedItem]) -> Result<()> {
+    let mut discrepancies = Vec::new();
+    for expected in expected {
+        let actual = log.iter().rev().find_map(|packet| match packet {
+            Packet::DroppedItem(drop) if drop.slot == expected.slot => Some(drop),
+            _ => None,
+        });
+        if actual.map(|drop| (drop.item, drop.position, drop.velocity))
+            != Some((expected.item, expected.position, [0.; 2]))
+        {
+            discrepancies.push(format!(
+                "expected item {} at {:?}, got {actual:?}",
+                expected.item, expected.position
+            ));
+        }
+    }
+    if !discrepancies.is_empty() {
+        return Err(discrepancies.join("\n").into());
+    }
+    Ok(())
 }
 
 pub(super) async fn run(
@@ -186,6 +381,34 @@ mod tests {
         stop.send(())
             .map_err(|_| "server stopped before shutdown")?;
         server.await??;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn shaped_supports_settle_drops_and_hammer_changes_persist() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("shaped.wld");
+        let world = fixture()?;
+        world.save(&path)?;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+        let address = listener.local_addr()?;
+        let (stop, end) = oneshot::channel();
+        let server = tokio::spawn(terraria_network::serve_with_save(
+            listener,
+            4.try_into()?,
+            String::new(),
+            Some(world),
+            Some(path.clone()),
+            async {
+                let _ = end.await;
+            },
+        ));
+        timeout(Duration::from_secs(10), run_shaped(address, None, true)).await??;
+        stop.send(())
+            .map_err(|_| "server stopped before shutdown")?;
+        server.await??;
+        let support = World::load(&path)?.tile(HAMMERED_COLUMN as u32, FIRST_FLOOR as u32)?;
+        assert_eq!((support.block, support.flags[1] & 0x70), (Some(1), 0x10));
         Ok(())
     }
 }

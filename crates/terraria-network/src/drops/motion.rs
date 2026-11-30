@@ -20,6 +20,30 @@ fn floats(item: i16) -> bool {
     matches!(item, 520 | 521 | 547..=549 | 575 | 3453..=3459 | 3580 | 3581 | 4143)
 }
 
+// Return the first face of the solid shape along the sweep axis. The other axis
+// supplies the overlap within this tile, so a diagonal can use either box corner.
+fn surface(mut tile: Tile, axis: usize, forward: bool, [low, high]: [f32; 2]) -> Option<f32> {
+    let shape = (tile.flags[1] & 0x70) >> 4;
+    tile.flags[1] &= !0x70;
+    if shape > 5 || !is_solid_floor(tile) || (tile.block == Some(19) && (axis == 0 || !forward)) {
+        return None;
+    }
+    Some(match (axis, forward, shape) {
+        (1, true, 1) => 8.,
+        (1, true, 2) => low,
+        (1, true, 3) => TILE_SIZE - high,
+        (1, false, 4) => TILE_SIZE - low,
+        (1, false, 5) => high,
+        (0, _, 1) if high <= 8. => return None,
+        (0, false, 2) => high,
+        (0, true, 3) => TILE_SIZE - high,
+        (0, false, 4) => TILE_SIZE - low,
+        (0, true, 5) => low,
+        (_, true, _) => 0.,
+        (_, false, _) => TILE_SIZE,
+    })
+}
+
 fn contact(
     position: [f32; 2],
     axis: usize,
@@ -31,40 +55,38 @@ fn contact(
     if target == start {
         return None;
     }
-    let (first, last, direction) = if forward {
-        (
-            ((start + ITEM_SIZE) / TILE_SIZE).ceil() as i16,
-            ((target + ITEM_SIZE) / TILE_SIZE).ceil() as i16 - 1,
-            1,
-        )
-    } else {
-        (
-            (start / TILE_SIZE).floor() as i16 - 1,
-            (target / TILE_SIZE).floor() as i16,
-            -1,
-        )
-    };
-    for offset in 0..((last - first) * direction + 1) {
-        let crossed = first + offset * direction;
-        let hit = tile_span(position[1 - axis]).any(|other| {
+    let leading = if forward { ITEM_SIZE } else { 0. };
+    let span = start.min(target)..=start.max(target);
+    let first = ((*span.start() + leading) / TILE_SIZE).floor() as i16 - i16::from(!forward);
+    let last = ((*span.end() + leading) / TILE_SIZE).floor() as i16;
+    let other_start = position[1 - axis];
+    let mut nearest = None;
+    for crossed in first..=last {
+        for other in tile_span(other_start) {
             let address = if axis == 0 {
                 [crossed, other]
             } else {
                 [other, crossed]
             };
-            tile_at(address).is_some_and(|tile| {
-                is_solid_floor(tile) && (tile.block != Some(19) || (axis == 1 && forward))
-            })
-        });
-        if hit {
-            return Some(if forward {
-                f32::from(crossed) * TILE_SIZE - ITEM_SIZE
-            } else {
-                f32::from(crossed + 1) * TILE_SIZE
-            });
+            let tile_start = f32::from(other) * TILE_SIZE;
+            let overlap = [
+                (other_start - tile_start).max(0.),
+                (other_start + ITEM_SIZE - tile_start).min(TILE_SIZE),
+            ];
+            let Some(face) =
+                tile_at(address).and_then(|tile| surface(tile, axis, forward, overlap))
+            else {
+                continue;
+            };
+            let impact = f32::from(crossed) * TILE_SIZE + face - leading;
+            if span.contains(&impact)
+                && nearest.is_none_or(|hit| if forward { impact < hit } else { impact > hit })
+            {
+                nearest = Some(impact);
+            }
         }
     }
-    None
+    nearest
 }
 
 fn damp(component: f32) -> f32 {
@@ -147,5 +169,22 @@ mod tests {
         }
         assert_eq!(item.position, [48., 64.]);
         assert_eq!(item.velocity, [0.; 2]);
+    }
+
+    #[test]
+    fn half_block_sides_and_mirrored_ceiling_slopes_use_the_swept_box() {
+        let at = |shape: u8| {
+            move |address| {
+                (address == [4, 5]).then_some(Tile {
+                    block: Some(1),
+                    flags: [0, shape << 4, 0, 0],
+                    ..Tile::default()
+                })
+            }
+        };
+        assert_eq!(contact([47., 71.], 0, 50., &mut at(1)), None);
+        assert_eq!(contact([47., 73.], 0, 50., &mut at(1)), Some(48.));
+        assert_eq!(contact([70., 93.], 1, 88., &mut at(4)), Some(90.));
+        assert_eq!(contact([58., 93.], 1, 88., &mut at(5)), Some(90.));
     }
 }
