@@ -6,6 +6,7 @@ mod container_styles;
 mod entry;
 mod hurt;
 mod liquids;
+mod locks;
 mod peers;
 mod platforms;
 mod projectiles;
@@ -393,6 +394,10 @@ async fn main() -> Result<()> {
                 .await?;
             }
             "liquid-fixture" => return liquids::prepare(Path::new(addr)),
+            "lock-fixture" => return locks::prepare(Path::new(addr)),
+            "locks" => {
+                return timeout(deadline, locks::run(addr.parse()?, password.as_deref())).await?;
+            }
             "liquids" => {
                 return timeout(deadline, liquids::run(addr.parse()?, password.as_deref())).await?;
             }
@@ -467,7 +472,7 @@ async fn main() -> Result<()> {
         [cmd,addr,case] if cmd == "probe" => (addr,None,Scenario::parse(case)?,None),
         [cmd,a,b,case] if cmd == "compare" => (a,Some(b),Scenario::parse(case)?,None),
         [cmd,addr,path] if cmd == "capture-world" => (addr,None,Scenario::Join,Some(Path::new(path))),
-        _ => return Err("usage: terraria-testkit angler-fixture NEW_DIR | angler ADDR | angler-saved ADDR | town-chat ADDR NPC | container-fixture NEW_DIR | containers ADDR | construction-fixture NEW_DIR | construction ADDR | platforms ADDR | liquid-fixture NEW_DIR | liquids ADDR | sign-fixture NEW_DIR | signs ADDR | clock ADDR | teams ADDR | respawn ADDR | hurt ADDR | projectiles ADDR | resources ADDR CHEST_X CHEST_Y | peers ADDR [ADDR] | probe ADDR CASE | compare REFERENCE CANDIDATE CASE | capture-world ADDR OUTPUT".into()),
+        _ => return Err("usage: terraria-testkit angler-fixture NEW_DIR | angler ADDR | angler-saved ADDR | town-chat ADDR NPC | container-fixture NEW_DIR | containers ADDR | lock-fixture NEW_DIR | locks ADDR | construction-fixture NEW_DIR | construction ADDR | platforms ADDR | liquid-fixture NEW_DIR | liquids ADDR | sign-fixture NEW_DIR | signs ADDR | clock ADDR | teams ADDR | respawn ADDR | hurt ADDR | projectiles ADDR | resources ADDR CHEST_X CHEST_Y | peers ADDR [ADDR] | probe ADDR CASE | compare REFERENCE CANDIDATE CASE | capture-world ADDR OUTPUT".into()),
     };
     let password = env::var("TERRARIA_PROBE_PASSWORD").ok();
     let run = |address: SocketAddr| {

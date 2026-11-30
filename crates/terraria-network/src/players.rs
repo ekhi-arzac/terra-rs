@@ -1,6 +1,7 @@
 //! The roster owner serializes membership and player updates. Socket writes never run on it.
 mod construction;
 mod death;
+mod locks;
 mod teams;
 use crate::containers::{ContainerKind, ContainerLayout};
 use crate::doors::{self, Door};
@@ -270,14 +271,20 @@ impl Roster {
     ) -> Result<(), ProtocolError> {
         let (bounds, bytes) = world.footprint_patch(changes)?;
         world.commit_tiles(changes, Some(bounds));
-        self.send_footprint(changes, bytes);
+        self.send_footprint(changes, None, bytes);
         Ok(())
     }
-    fn send_footprint(&mut self, changes: &[([i16; 2], terraria_world::Tile)], bytes: Bytes) {
-        for player in self.peers.values_mut() {
-            if changes
-                .iter()
-                .any(|&(pos, _)| player.sections.contains(&LoadedWorld::section_at(pos)))
+    fn send_footprint(
+        &mut self,
+        changes: &[([i16; 2], terraria_world::Tile)],
+        except: Option<u8>,
+        bytes: Bytes,
+    ) {
+        for (&slot, player) in &mut self.peers {
+            if Some(slot) != except
+                && changes
+                    .iter()
+                    .any(|&(pos, _)| player.sections.contains(&LoadedWorld::section_at(pos)))
             {
                 player.queue(bytes.clone());
             }
@@ -365,7 +372,7 @@ impl Roster {
                     .encode()?,
                 );
                 batch.extend_from_slice(&patch);
-                self.send_footprint(&changes, batch.freeze());
+                self.send_footprint(&changes, None, batch.freeze());
                 if !place && drop_item {
                     self.spawn_resource(slot, origin, item, 1)?;
                 }
@@ -655,6 +662,7 @@ impl Roster {
                 | Packet::RequestChestName { position, .. }
                 | Packet::RequestSign(position)
                 | Packet::HitSwitch(position)
+                | Packet::TileLock { position, .. }
                 | Packet::SignText { position, .. }
                 | Packet::LiquidUpdate(terraria_protocol::LiquidUpdate { position, .. })
                 | Packet::RequestChest(position) = &packet
@@ -671,6 +679,9 @@ impl Roster {
                         }
                     }
                     Packet::HitSwitch(position) => self.hit_switch(slot, position)?,
+                    Packet::TileLock { action, position } => {
+                        self.tile_lock(slot, action, position)?
+                    }
                     Packet::LiquidUpdate(change) => {
                         if let Some(reply) =
                             self.world.as_ref().and_then(|w| w.update_liquid(change))
@@ -1063,6 +1074,11 @@ impl Roster {
                         let Some(chest) = world.chest_at(position) else {
                             return Ok(());
                         };
+                        if ContainerLayout::locate(world, position)
+                            .is_some_and(ContainerLayout::locked)
+                        {
+                            return Ok(());
+                        }
                         if self
                             .peers
                             .iter()
@@ -1315,6 +1331,7 @@ fn update(frame: &terraria_protocol::Frame, slot: u8) -> Result<Packet, Protocol
             | 48
             | 50
             | 51
+            | 52
             | 56
             | 59
             | 69
@@ -1340,6 +1357,7 @@ fn update(frame: &terraria_protocol::Frame, slot: u8) -> Result<Packet, Protocol
         Packet::TileChange { .. }
         | Packet::ObjectPlacement { .. }
         | Packet::DoorToggle { .. }
+        | Packet::TileLock { .. }
         | Packet::ProjectileSync(_)
         | Packet::ProjectileRemove(_)
         | Packet::RequestSection(_) => {}

@@ -21,7 +21,7 @@ pub use server_info::{PlayerPlatform, ServerInfo};
 pub use tile_patch::TilePatch;
 mod wire;
 
-pub use packet::{Appearance, Equipment, MAX_BUFFS, Packet, Spawn, Vitals};
+pub use packet::{Appearance, Equipment, LockAction, MAX_BUFFS, Packet, Spawn, Vitals};
 pub use text::NetworkText;
 pub use wire::{Error, Frame, MAX_FRAME, frame_len};
 

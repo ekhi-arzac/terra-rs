@@ -6,6 +6,14 @@ use bytes::{BufMut, Bytes, BytesMut};
 
 pub const MAX_BUFFS: usize = 44;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum LockAction {
+    UnlockChest = 1,
+    UnlockDoor = 2,
+    LockChest = 3,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Appearance {
     pub player: u8,
@@ -130,6 +138,10 @@ pub enum Packet {
     UseTimeDial {
         player: u8,
         dusk: bool,
+    },
+    TileLock {
+        action: LockAction,
+        position: [i16; 2],
     },
     NpcName {
         slot: i16,
@@ -267,6 +279,7 @@ impl Packet {
             Self::RequestNpcName(_) | Self::NpcName { .. } => 56,
             Self::NpcConversation { .. } => 40,
             Self::UseTimeDial { .. } => 51,
+            Self::TileLock { .. } => 52,
             Self::NpcHome { .. } => 60,
             Self::AnglerQuest { .. } => 74,
             Self::AnglerQuestFinished => 75,
@@ -522,6 +535,15 @@ impl Packet {
             40 => Self::NpcConversation {
                 player: r.byte()?,
                 npc: r.i16()?,
+            },
+            52 => Self::TileLock {
+                action: match r.byte()? {
+                    1 => LockAction::UnlockChest,
+                    2 => LockAction::UnlockDoor,
+                    3 => LockAction::LockChest,
+                    _ => return Err(Error::Invalid("tile lock action")),
+                },
+                position: r.i16s()?,
             },
             74 if !from_client => Self::AnglerQuest {
                 quest: r.byte()?,
@@ -942,6 +964,12 @@ impl Packet {
             Self::NpcConversation { player, npc } => {
                 out.put_u8(*player);
                 out.put_i16_le(*npc);
+            }
+            Self::TileLock { action, position } => {
+                out.put_u8(*action as u8);
+                for value in position {
+                    out.put_i16_le(*value);
+                }
             }
             Self::RequestWorld
             | Self::RequestPassword

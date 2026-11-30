@@ -5,6 +5,7 @@ use terraria_world::{Liquid, Tile};
 
 pub(super) const CLOSED: u16 = 10;
 const OPEN: u16 = 11;
+const LOCKED_TEMPLE_DOOR: i16 = 11;
 
 #[derive(Clone, Copy)]
 pub(super) struct Door {
@@ -73,11 +74,12 @@ impl Door {
 
     pub fn item(self) -> Option<i16> {
         match self.style {
-            0 => Some(25),   // Wood
-            1 => Some(650),  // Ebonwood
-            2 => Some(651),  // Rich Mahogany
-            3 => Some(652),  // Pearlwood
-            10 => Some(912), // Shadewood
+            0 => Some(25),    // Wood
+            1 => Some(650),   // Ebonwood
+            2 => Some(651),   // Rich Mahogany
+            3 => Some(652),   // Pearlwood
+            10 => Some(912),  // Shadewood
+            12 => Some(1137), // Unlocked temple door
             _ => None,
         }
     }
@@ -115,6 +117,18 @@ impl Door {
             cells.extend(self.wing(world, right)?);
         }
         Some(cells)
+    }
+
+    pub fn unlock(self, cells: &mut [([i16; 2], Tile)]) -> bool {
+        if self.style != LOCKED_TEMPLE_DOOR || self.swing.is_some() {
+            return false;
+        }
+        for (_, tile) in cells {
+            if let Some((x, y)) = tile.frame {
+                tile.frame = Some((x, y + 54));
+            }
+        }
+        true
     }
 
     pub fn place(self, world: &LoadedWorld, before: &[([i16; 2], Tile)]) -> Option<Cells> {

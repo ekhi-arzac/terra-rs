@@ -157,7 +157,13 @@ On the installed official 1.4.6.1 server and Rust, a newly placed regular wooden
 
 The three-player `terraria-testkit containers ADDR` probe passed on the installed official 1.4.6.1 server and Rust. It checks placement and recovery for tile 21 style 3, tile 467 style 37 and tile 88 style 64. Both servers keep full containers and their supports in place. The dresser straddles a section boundary. A late join receives all three sets of frames, names and stored stacks. The saved worlds matched on the three container records and on block, frame, wall, paint and liquid data in the 21 checked tiles.
 
-Generate separate fixtures with `terraria-testkit container-fixture NEW_DIR` and run each server on its own `containers.wld`. The drop map covers 155 frame styles from the installed version, including locked variants found in existing saves. Placement supports 144 unlocked styles on ordinary solid surfaces. The probe covers three of those styles. Lock transitions and dresser clothing selection remain incomplete.
+Generate separate fixtures with `terraria-testkit container-fixture NEW_DIR` and run each server on its own `containers.wld`. The drop map covers 155 frame styles from the installed version, including locked variants found in existing saves. Placement supports 144 unlocked styles on ordinary solid surfaces. The probe covers three of those styles. Dresser clothing selection remains incomplete.
+
+## Chest locks and temple doors
+
+The three-player `terraria-testkit locks ADDR` probe passed on the installed 1.4.6.1 server and Rust with the saved Plantera flag both clear and set. It checks lock transitions on gold and shadow chests and two biome chest styles, including a chest spanning a section boundary. A locked temple door unlocks from its lower tile and then swings open. A late join sees the chest contents and final frames. Each pair of saved files matched on the four chest records and the block, frame, wall, paint and liquid fields of all 22 checked tiles.
+
+Generate separate fixtures with `terraria-testkit lock-fixture NEW_DIR`. Use `locks-early.wld` for the world before Plantera and `locks.wld` for the world after. Rust validates the footprint and the saved progression flag. A direct open request for a locked chest is rejected by Rust. Stock clients handle key use locally.
 
 ## World clock and enchanted dials
 

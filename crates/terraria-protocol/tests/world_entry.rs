@@ -163,6 +163,10 @@ fn entry_and_player_wire_layouts_roundtrip_and_reject_bad_lengths() {
             state: 1,
         },
         Packet::NpcConversation { player: 2, npc: -1 },
+        Packet::TileLock {
+            action: terraria_protocol::LockAction::UnlockDoor,
+            position: [41, 37],
+        },
         Packet::NpcBuffs {
             slot: 1,
             buffs: vec![(32, 600), (4, 17)],

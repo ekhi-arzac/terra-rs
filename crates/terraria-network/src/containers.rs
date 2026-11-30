@@ -294,11 +294,23 @@ impl ContainerKind {
         if self == Self::Dresser { 3 } else { 2 }
     }
 
-    fn locked(self, style: i16) -> bool {
+    // Unlocked style, locked style, and whether the saved Plantera flag is required.
+    fn lock_styles(self) -> &'static [(i16, i16, bool)] {
         match self {
-            Self::Chest => matches!(style, 2 | 4 | 23..=27 | 36 | 38 | 40),
-            Self::ExtendedChest => style == 13,
-            Self::Dresser => false,
+            Self::Chest => &[
+                (1, 2, false),
+                (3, 4, false),
+                (18, 23, true),
+                (19, 24, true),
+                (20, 25, true),
+                (21, 26, true),
+                (22, 27, true),
+                (35, 36, false),
+                (37, 38, false),
+                (39, 40, false),
+            ],
+            Self::ExtendedChest => &[(12, 13, true)],
+            Self::Dresser => &[],
         }
     }
 
@@ -315,17 +327,15 @@ impl ContainerKind {
 impl ContainerLayout {
     pub fn placement(kind: ContainerKind, [x, y]: [i16; 2], style: i16) -> Option<Self> {
         kind.drop_item(style)?;
-        if kind.locked(style) {
-            return None;
-        }
-        Some(Self {
+        let layout = Self {
             kind,
             style,
             origin: [
                 x.checked_sub(i16::from(kind == ContainerKind::Dresser))?,
                 y.checked_sub(1)?,
             ],
-        })
+        };
+        (!layout.locked()).then_some(layout)
     }
 
     pub fn locate(world: &LoadedWorld, hit: [i16; 2]) -> Option<Self> {
@@ -370,6 +380,32 @@ impl ContainerLayout {
             (self.style * self.kind.width() + (cell[0] - self.origin[0])) * 18,
             (cell[1] - self.origin[1]) * 18,
         )
+    }
+
+    pub fn locked(self) -> bool {
+        self.kind
+            .lock_styles()
+            .iter()
+            .any(|&(_, locked, _)| locked == self.style)
+    }
+
+    pub fn lock_transition(self, locked: bool, defeated_plantera: bool) -> Option<Self> {
+        self.kind
+            .lock_styles()
+            .iter()
+            .find_map(|&(open, closed, requires_plantera)| {
+                let (current, next) = if locked {
+                    (open, closed)
+                } else {
+                    (closed, open)
+                };
+                (self.style == current && (!requires_plantera || defeated_plantera)).then_some(
+                    Self {
+                        style: next,
+                        ..self
+                    },
+                )
+            })
     }
 
     pub fn above_floor(world: &LoadedWorld, [x, y]: [i16; 2]) -> bool {
