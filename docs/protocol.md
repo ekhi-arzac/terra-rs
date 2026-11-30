@@ -150,3 +150,5 @@ Packet 17 actions 7 and 23 toggle a half-block. The stock client uses action 23 
 Actions 5/6, 10/11, 12/13 and 16/17 place and remove red, blue, green and yellow wire. Actions 8/9 place and remove an actuator. Each successful removal produces one wire (item 530) or actuator (item 849). The flags persist independently of foreground blocks.
 
 Packet 59 carries two i16 coordinates for a switch press. Rust resolves pulses from one-tile switches through adjacent ordinary wires of the same color. Each color can trigger a connected actuator once per press. Packet 17 action 19 toggles a single eligible actuator directly. The server sends the changed switch frame and actuator states in packet 20. A late join receives both from the section snapshots.
+
+Platform placement uses packet 17 action 1 with tile type 19 and the material style byte. The style selects the frame row and recovered item. Packet 17 action 14 selects a stair direction for a platform. The server snapshots the edited platform and its reframed neighbors together and sends packet 20 updates to the affected sections.

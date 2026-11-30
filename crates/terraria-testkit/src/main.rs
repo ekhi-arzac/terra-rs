@@ -5,6 +5,7 @@ mod entry;
 mod hurt;
 mod liquids;
 mod peers;
+mod platforms;
 mod projectiles;
 mod resources;
 mod respawn;
@@ -356,6 +357,10 @@ async fn main() -> Result<()> {
         let deadline = Duration::from_secs(30);
         match cmd.as_str() {
             "construction-fixture" => return construction::prepare(Path::new(addr)),
+            "platforms" => {
+                return timeout(deadline, platforms::run(addr.parse()?, password.as_deref()))
+                    .await?;
+            }
             "construction" => {
                 return timeout(
                     deadline,
@@ -425,7 +430,7 @@ async fn main() -> Result<()> {
         [cmd,addr,case] if cmd == "probe" => (addr,None,Scenario::parse(case)?,None),
         [cmd,a,b,case] if cmd == "compare" => (a,Some(b),Scenario::parse(case)?,None),
         [cmd,addr,path] if cmd == "capture-world" => (addr,None,Scenario::Join,Some(Path::new(path))),
-        _ => return Err("usage: terraria-testkit construction-fixture NEW_DIR | construction ADDR | liquid-fixture NEW_DIR | liquids ADDR | sign-fixture NEW_DIR | signs ADDR | clock ADDR | teams ADDR | respawn ADDR | hurt ADDR | projectiles ADDR | resources ADDR CHEST_X CHEST_Y | peers ADDR [ADDR] | probe ADDR CASE | compare REFERENCE CANDIDATE CASE | capture-world ADDR OUTPUT".into()),
+        _ => return Err("usage: terraria-testkit construction-fixture NEW_DIR | construction ADDR | platforms ADDR | liquid-fixture NEW_DIR | liquids ADDR | sign-fixture NEW_DIR | signs ADDR | clock ADDR | teams ADDR | respawn ADDR | hurt ADDR | projectiles ADDR | resources ADDR CHEST_X CHEST_Y | peers ADDR [ADDR] | probe ADDR CASE | compare REFERENCE CANDIDATE CASE | capture-world ADDR OUTPUT".into()),
     };
     let password = env::var("TERRARIA_PROBE_PASSWORD").ok();
     let run = |address: SocketAddr| {

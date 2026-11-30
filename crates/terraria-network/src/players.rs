@@ -4,6 +4,7 @@ mod death;
 mod teams;
 use crate::doors::{self, Door};
 use crate::drops::Drops;
+use crate::platforms;
 use crate::stations::Station;
 use crate::terrain::{LoadedWorld, SectionSnapshot, is_ground_cover};
 use crate::trees;
@@ -956,26 +957,30 @@ impl Roster {
                             }
                             return Ok(());
                         }
+                        let drop =
+                            platforms::dropped(tile).or_else(|| tile.block.and_then(resource));
                         let change = match action {
+                            1 if tile.block.is_none() && value == platforms::BLOCK as i16 => {
+                                platforms::placed(tile, style)
+                            }
                             1 if tile.block.is_none()
                                 && u16::try_from(value).ok().and_then(resource).is_some() =>
                             {
-                                Some(Some(value as u16))
+                                Some(LoadedWorld::with_block(tile, Some(value as u16)))
                             }
                             0 | 4 | 20
-                                if tile.block.is_some_and(|block| {
-                                    resource(block).is_some() || is_ground_cover(block)
-                                }) =>
+                                if drop.is_some() || tile.block.is_some_and(is_ground_cover) =>
                             {
-                                Some(None)
+                                Some(LoadedWorld::with_block(tile, None))
                             }
                             _ => None,
                         };
-                        if let Some(block) = change {
+                        if let Some(changed_tile) = change {
+                            let block = changed_tile.block;
                             if action == 20 {
                                 peer.queue(tile_break_result(position, false)?);
                             }
-                            let mut edits = vec![(position, LoadedWorld::with_block(tile, block))];
+                            let mut edits = vec![(position, changed_tile)];
                             let mut attached_items = Vec::new();
                             if block.is_none() {
                                 if let Some((mut cells, item)) =
@@ -999,18 +1004,14 @@ impl Roster {
                                     }
                                 }
                             }
+                            platforms::reframe(&world, &mut edits, position);
                             if attached_items.is_empty() {
                                 self.publish_tiles(&world, &edits)?;
                             } else {
                                 self.publish_footprint(&world, &edits)?;
                             }
                             if block.is_none() && action != 4 {
-                                for item in tile
-                                    .block
-                                    .and_then(resource)
-                                    .into_iter()
-                                    .chain(attached_items)
-                                {
+                                for item in drop.into_iter().chain(attached_items) {
                                     self.spawn_resource(slot, position, item, 1)?;
                                 }
                             }

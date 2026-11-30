@@ -1,5 +1,6 @@
 //! Shared hammer shapes and mechanical tile flags carried by terrain updates.
 use super::{BytesMut, Roster};
+use crate::platforms;
 use crate::terrain::{
     LoadedWorld, is_solid_floor,
     wiring::{ACTUATOR, SWITCH, WIRE_MASKS},
@@ -22,10 +23,13 @@ fn hammer(
     const SHAPE: u8 = 0x70;
     const HALF: u8 = 0x10;
 
-    // Reuse the terrain support table and leave framed platforms to their own framing path.
+    // Reuse the terrain support table with the current shape ignored.
     let mut flat = tile;
     flat.flags[1] &= !SHAPE;
-    if tile.block == Some(19) || !is_solid_floor(flat) || tile.wall == 350 {
+    if !is_solid_floor(flat) || tile.wall == 350 {
+        return None;
+    }
+    if tile.block == Some(platforms::BLOCK) && action == 14 && value > 2 {
         return None;
     }
     let above = y
@@ -135,7 +139,11 @@ impl Roster {
             _ => mechanical(before, action),
         };
         if updated != before {
-            self.publish_tiles(&world, &[(position, updated)])?;
+            let mut changes = vec![(position, updated)];
+            if matches!(action, 7 | 14 | 19 | 23) {
+                platforms::reframe(&world, &mut changes, position);
+            }
+            self.publish_tiles(&world, &changes)?;
             if let Some(item) = item {
                 self.spawn_resource(slot, position, item, 1)?;
             }

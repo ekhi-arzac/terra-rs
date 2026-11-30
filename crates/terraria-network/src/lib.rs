@@ -4,6 +4,7 @@ pub use admin::{Administration, ConsoleCommand};
 mod containers;
 mod doors;
 mod drops;
+mod platforms;
 mod players;
 use players::{Event, Roster};
 use tokio::sync::mpsc;

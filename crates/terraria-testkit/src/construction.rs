@@ -124,7 +124,7 @@ pub(super) fn prepare(directory: &Path) -> Result<()> {
     super::save_fixture(fixture()?, directory, "construction.wld")
 }
 
-fn edit(action: u8, position: [i16; 2], value: i16) -> Packet {
+pub(super) fn edit(action: u8, position: [i16; 2], value: i16) -> Packet {
     Packet::TileChange {
         action,
         position,
@@ -133,7 +133,7 @@ fn edit(action: u8, position: [i16; 2], value: i16) -> Packet {
     }
 }
 
-async fn send_edit(
+pub(super) async fn send_edit(
     source: &mut TcpStream,
     observer: &mut TcpStream,
     action: u8,
