@@ -2,6 +2,7 @@
 mod construction;
 mod death;
 mod locks;
+mod quick_stack;
 mod teams;
 use crate::containers::{ContainerKind, ContainerLayout};
 use crate::doors::{self, Door};
@@ -1121,6 +1122,7 @@ impl Roster {
                             .encode()?,
                         );
                     }
+                    Packet::QuickStack { slots, .. } => self.quick_stack(slot, slots)?,
                     Packet::RequestChestName { chest, position } => {
                         if let Some(world) = &self.world
                             && let Some(index) = world.chest_at(position)
@@ -1349,6 +1351,7 @@ fn update(frame: &terraria_protocol::Frame, slot: u8) -> Result<Packet, Protocol
             | 75
             | 79
             | 82
+            | 85
             | 117
             | 118
             | 147
@@ -1382,6 +1385,7 @@ fn update(frame: &terraria_protocol::Frame, slot: u8) -> Result<Packet, Protocol
         | Packet::RequestChestName { .. }
         | Packet::RequestNpcName(_)
         | Packet::RequestChest(_)
+        | Packet::QuickStack { .. }
         | Packet::RequestSign(_)
         | Packet::AnglerQuestFinished
         | Packet::HitSwitch(_)

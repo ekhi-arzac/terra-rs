@@ -5,6 +5,16 @@ use crate::{
 use bytes::{BufMut, Bytes, BytesMut};
 
 pub const MAX_BUFFS: usize = 44;
+const MAX_QUICK_STACK_SLOTS: usize = 240;
+const MAX_CHESTS: usize = 8000;
+
+fn quick_stack_count(r: &mut Reader<'_>, limit: usize) -> Result<usize, Error> {
+    let count = usize::try_from(r.i32()?).map_err(|_| Error::Invalid("quick-stack count"))?;
+    if count > limit {
+        return Err(Error::Invalid("quick-stack count"));
+    }
+    Ok(count)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -163,6 +173,11 @@ pub enum Packet {
     },
     AnglerQuestFinished,
     RequestChest([i16; 2]),
+    QuickStack {
+        slots: Vec<i16>,
+        by_category: bool,
+    },
+    QuickStackBlocked(Vec<u16>),
     RequestSign([i16; 2]),
     HitSwitch([i16; 2]),
     LiquidUpdate(crate::LiquidUpdate),
@@ -289,6 +304,7 @@ impl Packet {
             Self::AnglerQuest { .. } => 74,
             Self::AnglerQuestFinished => 75,
             Self::RequestChest(_) => 31,
+            Self::QuickStack { .. } | Self::QuickStackBlocked(_) => 85,
             Self::RequestSign(_) => 46,
             Self::HitSwitch(_) => 59,
             Self::LiquidUpdate(_) => 48,
@@ -541,6 +557,22 @@ impl Packet {
                 player: r.byte()?,
                 npc: r.i16()?,
             },
+            85 if from_client => {
+                let count = quick_stack_count(&mut r, MAX_QUICK_STACK_SLOTS)?;
+                let slots = (0..count).map(|_| r.i16()).collect::<Result<_, _>>()?;
+                Self::QuickStack {
+                    slots,
+                    by_category: r.byte()? != 0,
+                }
+            }
+            85 => {
+                let count = quick_stack_count(&mut r, MAX_CHESTS)?;
+                let chests = (0..count).map(|_| r.u16()).collect::<Result<Vec<_>, _>>()?;
+                if chests.iter().any(|&id| usize::from(id) >= MAX_CHESTS) {
+                    return Err(Error::Invalid("blocked chest index"));
+                }
+                Self::QuickStackBlocked(chests)
+            }
             160 if !from_client => {
                 let slot = r.i16()?;
                 if !(0..crate::NEW_ITEM).contains(&slot) {
@@ -987,6 +1019,27 @@ impl Packet {
                 out.put_i16_le(*slot);
                 for coordinate in position {
                     out.put_f32_le(*coordinate);
+                }
+            }
+            Self::QuickStack { slots, by_category } => {
+                if slots.len() > MAX_QUICK_STACK_SLOTS {
+                    return Err(Error::Invalid("quick-stack slot count"));
+                }
+                out.put_i32_le(slots.len() as i32);
+                for &slot in slots {
+                    out.put_i16_le(slot);
+                }
+                out.put_u8(u8::from(*by_category));
+            }
+            Self::QuickStackBlocked(chests) => {
+                if chests.len() > MAX_CHESTS
+                    || chests.iter().any(|&id| usize::from(id) >= MAX_CHESTS)
+                {
+                    return Err(Error::Invalid("blocked chest list"));
+                }
+                out.put_i32_le(chests.len() as i32);
+                for &chest in chests {
+                    out.put_u16_le(chest);
                 }
             }
             Self::TileLock { action, position } => {

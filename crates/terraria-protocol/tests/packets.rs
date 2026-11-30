@@ -12,6 +12,31 @@ fn frame(id: u8, payload: &[u8]) -> Frame {
     }
 }
 
+#[test]
+fn quick_stack_uses_directional_bounded_slot_lists() {
+    let request = Packet::QuickStack {
+        slots: vec![10, 700],
+        by_category: true,
+    };
+    let upload = frame(85, &[2, 0, 0, 0, 10, 0, 188, 2, 1]);
+    assert_eq!(Packet::decode_client(&upload).unwrap(), request);
+    assert!(Packet::decode(&upload).is_err());
+    assert_eq!(&request.encode().unwrap()[3..], &upload.payload[..]);
+
+    let blocked = frame(85, &[1, 0, 0, 0, 2, 0]);
+    assert_eq!(
+        Packet::decode(&blocked).unwrap(),
+        Packet::QuickStackBlocked(vec![2])
+    );
+    assert!(Packet::decode_client(&blocked).is_err());
+    for count in [-1i32, 241] {
+        assert!(matches!(
+            Packet::decode_client(&frame(85, &count.to_le_bytes())),
+            Err(Error::Invalid(_))
+        ));
+    }
+}
+
 fn examples() -> Vec<(Packet, u8, Vec<u8>)> {
     let a = Appearance {
         player: 3,

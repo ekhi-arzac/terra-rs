@@ -1,6 +1,8 @@
 //! Container layouts and stable session indices for shared storage.
+mod quick_stack;
 use crate::terrain::LoadedWorld;
 use bytes::BytesMut;
+pub(super) use quick_stack::StackChanges;
 use std::collections::{BTreeMap, BTreeSet};
 use terraria_protocol::{Error, Packet, section::SectionObject};
 use terraria_world::{Chest, ChestStack, StoredItem, World};
@@ -339,7 +341,10 @@ impl ContainerLayout {
     }
 
     pub fn locate(world: &LoadedWorld, hit: [i16; 2]) -> Option<Self> {
-        let tile = world.tile(hit)?;
+        Self::from_tile(hit, world.tile(hit)?)
+    }
+
+    pub fn from_tile(hit: [i16; 2], tile: terraria_world::Tile) -> Option<Self> {
         let kind = match tile.block? {
             21 => ContainerKind::Chest,
             88 => ContainerKind::Dresser,

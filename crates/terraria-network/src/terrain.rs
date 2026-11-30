@@ -1,6 +1,7 @@
 mod signs;
 pub(super) mod wiring;
 
+use crate::containers::{ContainerLayout, StackChanges};
 use crate::{Error, write_packet};
 use bytes::{Bytes, BytesMut};
 use std::{
@@ -492,6 +493,32 @@ impl LoadedWorld {
         edits.revision = rev;
         edits.content_revision = rev;
         true
+    }
+    pub fn quick_stack(
+        &self,
+        position: [f32; 2],
+        sections: &BTreeSet<[u16; 2]>,
+        occupied: &BTreeSet<i16>,
+        items: &mut [terraria_protocol::Equipment],
+    ) -> StackChanges {
+        let mut edits = self.edits.write().unwrap();
+        let candidates = edits.containers.nearby(position, sections);
+        let destinations = candidates
+            .into_iter()
+            .filter_map(|(id, pos)| {
+                let tile = self.tile_at(pos, &edits)?;
+                let container = ContainerLayout::from_tile(pos, tile)?;
+                (container.origin == pos)
+                    .then_some((id, occupied.contains(&id) || container.locked()))
+            })
+            .collect::<Vec<_>>();
+        let revision = edits.revision + 1;
+        let changes = edits.containers.quick_stack(&destinations, items, revision);
+        if !changes.chests.is_empty() {
+            edits.revision = revision;
+            edits.content_revision = revision;
+        }
+        changes
     }
     pub fn chest_contents(&self, id: i16) -> Result<BytesMut, ProtocolError> {
         let mut batch = BytesMut::new();

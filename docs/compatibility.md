@@ -104,7 +104,13 @@ cargo run -p terraria-testkit -- resources 127.0.0.1:18777 2095 232
 
 Two headless clients exercised the same sequence on the Rust server and the supplied 1.4.5.8 server. Both assigned a world slot, enforced the pickup reservation, replicated a reduced stack and removed it on pickup. The clients opened a chest in turn, observed a stack of 17 stone, placed and mined stone, and rejoined to check the tile, dropped resource and chest contents. Exact item trajectories, pickup timing and tile framing are outside this comparison. The official server loaded a Rust-edited fixture after orderly shutdown and admitted a headless player.
 
-Resource support covers dirt, grass, stone, placed wood blocks, clay, mud, ice and both sets of early metal ores. The Rust server accepts client inventory updates. Quick-stack to nearby chests and tool-power checks remain open. Ground stacks are session state. The CLI saves supported block and chest changes on Ctrl-C or Unix SIGTERM and keeps the previous image in `.terra-rs.bak`.
+Resource support covers dirt, grass, stone, placed wood blocks, clay, mud, ice and both sets of early metal ores. The Rust server accepts client inventory updates. Tool-power checks remain open. Ground stacks are session state. The CLI saves supported block and chest changes on Ctrl-C or Unix SIGTERM and keeps the previous image in `.terra-rs.bak`.
+
+## Quick-stack to nearby chests
+
+The three-player `terraria-testkit quick-stack ADDR` probe passed on Rust and the installed 1.4.6.1 server. A locked chest and a chest in use by another player report the transfer as blocked. After the player closes the chest, two concurrent transfers fill a stack of 9,996 stone to 9,999 and place the remaining 33 in the next slot. The distant chest, the empty chest, and the locked chest keep their contents. The requesting inventories, an observing socket, a late join and the saved container records agree.
+
+Create independent worlds with `terraria-testkit quick-stack-fixture NEW_DIR` and use their `quick-stack.wld` files. Rust fills verified material stacks and places full stacks into a free slot of a nearby chest that already contains the item type. Favorites and coins stay in the source inventory. The Rust regression includes duplicate source slots and checkpoint reload. Category-based placement into chests with different item types and stack limits for other items remain incomplete.
 
 ## Ground item movement
 

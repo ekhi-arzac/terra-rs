@@ -94,6 +94,7 @@ Three lists follow the last tile. An i16 count precedes each list. A chest or si
 | 52 | Action byte and two i16 tile coordinates. Action 1 unlocks a chest, action 2 unlocks a temple door and action 3 locks a chest. Chest requests address the top-left tile. Door requests can address any tile in the closed door. The server sends the action to subscribed observers and the committed footprint to all affected players. |
 | 33, 80 | Chest open/close uses i16 chest index, two i16 coordinates and a name marker with an optional string. Index −1 closes the chest. ID 80 announces the player's slot and current chest index to peers. The name marker counts UTF-16 code units up to 20. A marker of 255 clears the name. The open chest on the sending connection owns the rename. |
 | 69 | Three i16 fields identify the chest index and its tile coordinates. Clients can use index −1 for lookup by coordinates. A server reply also carries the .NET name string. A stock client request may include a cached name. |
+| 85 | Client requests carry an i32 count, that many i16 inventory slots and a category-mode boolean. The server reads the items from the sending player's current inventory. A blocked-chest response carries an i32 count followed by u16 chest indices. Packet 32 carries destination stacks and packet 5 carries the source inventory after the transfer. Equipment flag bit 1 marks a blocked source slot. |
 
 ## Town NPCs on release 329
 
