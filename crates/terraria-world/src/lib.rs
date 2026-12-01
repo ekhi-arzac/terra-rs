@@ -1,5 +1,6 @@
 //! Lossless inspection of the sectioned world format written by releases 326 through 329.
 mod cavern;
+pub use cavern::WorldRandom;
 mod clock;
 pub use clock::WorldClock;
 mod npcs;

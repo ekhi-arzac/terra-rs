@@ -227,7 +227,9 @@ The three-client `terraria-testkit npc-combat ADDR` probe matched Terraria 1.4.6
 
 The three-client `terraria-testkit npc-motion ADDR` probe observed a nonlethal hit push the Blue Slime upward. Players then removed its floor and a late entrant saw it resting 96 pixels lower with the same 22 life. Both servers passed. The Rust regression also verified the connected observer's landing update and reloaded the new position and the mined floor from the shutdown save.
 
-Create separate copies with `terraria-testkit npc-combat-fixture NEW_DIR` and start each server using its own `npc-combat.wld`. The motion probe edits the fixture. The Rust simulation covers gravity, dry terrain collision and knockback for these two classic enemy types. Natural spawning, autonomous AI, swimming, attack validation, loot and banner progress remain open.
+The three-client `terraria-testkit npc-loot ADDR` probe matched the ordinary material ranges on both servers. A defeated Blue Slime dropped 1–2 Gel and a Rainbow Slime dropped 1–20 Gel and 30–60 Rainbow Bricks. A second player received the reservation, collected the bricks and deposited the same stack in a shared chest. The fresh entrant saw the deposited stack, and the Rust regression found it after shutdown and reload. The probe checks the ranges because the rolls differ between servers.
+
+Create separate copies with `terraria-testkit npc-combat-fixture NEW_DIR` and start each server using its own `npc-combat.wld`. The motion and loot probes change the fixture. The Rust simulation covers gravity, dry terrain collision and knockback for these two classic enemy types. Coin and rare drops, special-seed modifiers, banner progress, natural spawning, autonomous AI, swimming and attack validation remain open.
 
 ## Client projectile messages
 

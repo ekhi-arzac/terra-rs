@@ -17,7 +17,7 @@ Linux x86-64 passed the workspace tests, formatting, Clippy with warnings denied
 
 ## Next engineering tasks
 
-Shared NPC hit reporting, health, death and save/reload pass the classic Blue and Rainbow Slime fixture. A Blue Slime's knockback, gravity, landing after terrain changes and saved position also passed verification. Natural spawning, autonomous AI, contact damage and loot are the next combat dependencies.
+Shared NPC hit reporting, health, death and save/reload pass the classic Blue and Rainbow Slime fixture. A Blue Slime's knockback, landing after terrain changes and saved position passed verification. Gel and Rainbow Brick drops, pickup by another player and chest persistence passed the three-client loot probe. Natural spawning, autonomous AI, contact damage, banner progress and broader loot tables remain open.
 
 1. Revalidate housing after terrain changes and expand resident state synchronization. Initial town state matched 30 residents in a save with stale open-air housing.
 2. Implement remaining entry modules and spectator-following terrain delivery. Keep the reported reference-only packet counts visible as coverage expands.

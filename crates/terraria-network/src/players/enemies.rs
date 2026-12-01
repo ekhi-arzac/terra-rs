@@ -4,7 +4,8 @@ use crate::collision::{SampleTile, TILE_SIZE, contact};
 use crate::terrain::LoadedWorld;
 use bytes::BytesMut;
 use std::collections::BTreeMap;
-use terraria_protocol::{Error, NpcLife, NpcStrike, NpcSync, Packet};
+use terraria_protocol::{DroppedItem, Error, NEW_ITEM, NpcLife, NpcStrike, NpcSync, Packet};
+use terraria_world::WorldRandom;
 
 pub(super) struct Enemy {
     sync: NpcSync,
@@ -115,6 +116,34 @@ impl Enemy {
             self.apply_knockback(strike, damage);
             self.resting_revision = None;
         }
+    }
+
+    fn loot(&self, random: &mut WorldRandom) -> Vec<DroppedItem> {
+        let rules: &[(i16, i16, i16)] = match self.sync.kind {
+            1 => &[(23, 1, 2)],
+            244 => &[(23, 1, 20), (662, 30, 60)],
+            _ => return Vec::new(),
+        };
+        let position = std::array::from_fn(|axis| {
+            self.sync.position[axis].trunc() + self.stats.size[axis] / 2. - TILE_SIZE / 2.
+        });
+        rules
+            .iter()
+            .map(|&(item, minimum, maximum)| DroppedItem {
+                slot: NEW_ITEM,
+                position,
+                velocity: [
+                    (f32::from(random.next_below(61)) - 30.) * 0.1,
+                    (f32::from(random.next_below(25)) - 40.) * 0.1,
+                ],
+                stack: minimum + random.next_below((maximum - minimum + 1) as u16) as i16,
+                prefix: 0,
+                ownership: 0,
+                item,
+                shimmer: None,
+                enemy_delay: None,
+            })
+            .collect()
     }
 
     fn apply_knockback(&mut self, strike: NpcStrike, damage: i32) {
@@ -230,9 +259,13 @@ impl Roster {
         enemy.apply_hit(strike);
         let state = enemy.snapshot();
         if enemy.life == 0 {
+            let loot = enemy.loot(&mut self.loot_random);
             self.enemies.remove(&strike.slot);
             if let Some(world) = &self.world {
                 world.saved_npc_killed(strike.slot);
+            }
+            for drop in loot {
+                self.spawn_drop(player, drop)?;
             }
         }
         self.send(Some(player), Packet::NpcStrike(strike).encode()?);

@@ -1,6 +1,6 @@
 //! The two cavern species groups are selected from the world ID when the world is loaded.
-/// Release 326 uses the subtractive UnifiedRandom generator for this table.
-struct WorldRandom {
+/// Seeded subtractive random generator used by the world simulations.
+pub struct WorldRandom {
     state: [i32; 56],
     cursor: usize,
 }
@@ -9,7 +9,7 @@ fn difference(a: i32, b: i32) -> i32 {
     if d < 0 { d + i32::MAX } else { d }
 }
 impl WorldRandom {
-    fn new(seed: i32) -> Self {
+    pub fn new(seed: i32) -> Self {
         let mut state = [0; 56];
         let mut previous = 161803398 - seed.saturating_abs();
         state[55] = previous;
@@ -25,7 +25,7 @@ impl WorldRandom {
         }
         Self { state, cursor: 0 }
     }
-    fn next(&mut self, limit: u16) -> u16 {
+    pub fn next_below(&mut self, limit: u16) -> u16 {
         self.cursor = 1 + self.cursor % 55;
         let other = 1 + (self.cursor + 20) % 55;
         let v = difference(self.state[self.cursor], self.state[other]).min(i32::MAX - 1);
@@ -35,16 +35,16 @@ impl WorldRandom {
 }
 pub(super) fn cavern_monsters(world_id: i32) -> [u16; 6] {
     let mut rng = WorldRandom::new(world_id);
-    let mut first = rng.next(3);
-    let second = rng.next(3);
+    let mut first = rng.next_below(3);
+    let second = rng.next_below(3);
     while first == second {
-        first = rng.next(3);
+        first = rng.next_below(3);
     }
     let species = [(494, 2), (496, 2), (498, 9)];
     std::array::from_fn(|i| {
         let group = if i < 3 { first } else { second };
         let (base, len) = species[usize::from(group)];
-        base + rng.next(len)
+        base + rng.next_below(len)
     })
 }
 

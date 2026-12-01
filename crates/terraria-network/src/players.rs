@@ -177,6 +177,7 @@ pub(super) struct Roster {
     drops: Drops,
     projectiles: BTreeMap<(u8, u16), ProjectileSync>,
     enemies: BTreeMap<u8, enemies::Enemy>,
+    loot_random: terraria_world::WorldRandom,
     world: Option<std::sync::Arc<LoadedWorld>>,
     player_count: std::sync::Arc<std::sync::atomic::AtomicU8>,
 }
@@ -188,11 +189,13 @@ impl Roster {
         let enemies = world
             .as_deref()
             .map_or_else(BTreeMap::new, enemies::Enemy::load);
+        let loot_random = terraria_world::WorldRandom::new(world.as_ref().map_or(0, |w| w.data.id));
         Self {
             peers: BTreeMap::new(),
             drops: Drops::default(),
             projectiles: BTreeMap::new(),
             enemies,
+            loot_random,
             world,
             player_count,
         }
