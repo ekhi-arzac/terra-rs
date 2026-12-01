@@ -221,6 +221,12 @@ The same three-player `terraria-testkit respawn ADDR` scenario passed on Rust an
 
 The three-player `terraria-testkit hurt ADDR` probe passed against the installed official 1.4.6.1 server and Rust. Both relay environmental hurt, suppress cross-player hits before both players opt in, and relay enabled hits to the victim and observers. A late joiner sees 100 life during spawn protection, 87 after two immediate 13-damage reports, and 91 after the victim uploads its vitals. The probe uses an unarmored player in a classic world. Rust binds cross-player hit attribution to the sending socket and applies the interim health calculation to unmounted targets with no functional armor, accessories or buffs outside Journey worlds. Other targets supply updated health through their vitals reports.
 
+## World-loaded enemy combat
+
+The three-client `terraria-testkit npc-combat ADDR` probe matched Terraria 1.4.6.1 for Blue and Rainbow Slimes loaded from a classic fixture. Both servers acknowledged stale-generation strikes without relaying them. After critical hits from the first player, a late entrant saw 11 of 25 and 306 of 400 life. The second player defeated both enemies, and all three connected clients saw their removal. A fresh entrant saw neither enemy. The Rust checkpoint reloaded with both defeated records removed and the town residents intact.
+
+Create separate copies with `terraria-testkit npc-combat-fixture NEW_DIR` and start each server using its own `npc-combat.wld`. Rust accepts player-reported damage for these two classic enemy types. Natural spawning, enemy movement, knockback, attack validation, loot and banner progress remain open.
+
 ## Client projectile messages
 
 The `terraria-testkit projectiles ADDR` probe passed against the installed official 1.4.6.1 server and Rust. Two players verified wooden arrow and bullet updates, owner removals and rejection of removal by another player. Two subsequent entrants observed a basic hook and a wooden fishing bobber before the spawn invitation, and all live owned projectiles after the invitation, including a bullet. The second entrant received neither copy of the hook after it was removed. Rust regressions also check generation wrap, slot reuse between snapshots, cleanup on disconnect and the shared slot limit. The comparison checks projectile type and identity during entry because the reference advances positions and AI during the transfer. Projectile physics, collisions, damage and additional projectile families remain incomplete.

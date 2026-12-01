@@ -2,14 +2,14 @@
 use crate::Error;
 use terraria_binary::Reader;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Npc {
     pub kind: i32,
     pub position: [f32; 2],
     pub town: Option<TownNpc>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct TownNpc {
     pub name: String,
     pub homeless: bool,
@@ -18,7 +18,13 @@ pub struct TownNpc {
     pub homeless_despawn: bool,
 }
 
-pub(crate) fn read(bytes: &[u8]) -> Result<(Vec<i32>, Vec<Npc>), Error> {
+pub(crate) struct NpcSection {
+    pub shimmered: Vec<i32>,
+    pub npcs: Vec<Npc>,
+    pub non_town_start: usize,
+}
+
+pub(crate) fn read(bytes: &[u8]) -> Result<NpcSection, Error> {
     let mut r = Reader(bytes);
     let count = usize::try_from(r.i32()?).map_err(|_| Error::Invalid("negative shimmer count"))?;
     if count > r.0.len() / 4 {
@@ -26,9 +32,13 @@ pub(crate) fn read(bytes: &[u8]) -> Result<(Vec<i32>, Vec<Npc>), Error> {
     }
     let shimmered = (0..count).map(|_| r.i32()).collect::<Result<_, _>>()?;
     let mut npcs = Vec::new();
+    let mut non_town_start = 0;
     for is_town in [true, false] {
+        if !is_town {
+            non_town_start = bytes.len() - r.0.len();
+        }
         while r.byte()? != 0 {
-            if npcs.len() >= 200 {
+            if npcs.len() >= usize::from(terraria_protocol::MAX_NPCS) {
                 return Err(Error::Invalid("saved NPC slot limit"));
             }
             let kind = r.i32()?;
@@ -66,7 +76,11 @@ pub(crate) fn read(bytes: &[u8]) -> Result<(Vec<i32>, Vec<Npc>), Error> {
     if !r.0.is_empty() {
         return Err(Error::Invalid("NPC section length"));
     }
-    Ok((shimmered, npcs))
+    Ok(NpcSection {
+        shimmered,
+        npcs,
+        non_town_start,
+    })
 }
 
 impl crate::World {

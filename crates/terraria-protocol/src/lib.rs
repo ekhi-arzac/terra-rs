@@ -10,7 +10,7 @@ pub use liquid::LiquidUpdate;
 mod movement;
 pub use movement::Movement;
 mod npc;
-pub use npc::{NpcLife, NpcSync};
+pub use npc::{MAX_NPCS, NpcLife, NpcStrike, NpcSync};
 mod packet;
 mod projectile;
 pub use projectile::{ProjectileKey, ProjectileRemove, ProjectileSync};

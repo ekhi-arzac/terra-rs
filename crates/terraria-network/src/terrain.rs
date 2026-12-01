@@ -75,6 +75,7 @@ struct WorldEdits {
     revision: u64,
     containers: crate::containers::Containers,
     signs: signs::Signs,
+    removed_npcs: BTreeMap<u8, u64>,
 }
 
 /// Owned by the single disk writer. Readers continue using the original world and live edits.
@@ -113,10 +114,31 @@ impl LoadedWorld {
         };
         let clock = edits.clock;
         let angler = (edits.angler_revision > checkpoint.revision).then(|| edits.angler.clone());
+        let npcs = edits
+            .removed_npcs
+            .values()
+            .any(|&r| r > checkpoint.revision)
+            .then(|| {
+                self.source
+                    .npcs()
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, npc)| {
+                        npc.town.is_none() && !edits.removed_npcs.contains_key(&(*index as u8))
+                    })
+                    .map(|(_, npc)| npc.clone())
+                    .collect::<Vec<_>>()
+            });
         drop(edits);
         let base = checkpoint.published.as_ref().unwrap_or(&self.source);
-        let updated =
-            base.checkpoint_with_state(&blocks, &containers, &signs, clock, angler.as_ref())?;
+        let updated = base.checkpoint_with_npcs(
+            &blocks,
+            &containers,
+            &signs,
+            clock,
+            angler.as_ref(),
+            npcs.as_deref(),
+        )?;
         base.publish_edits(&updated, path)?;
         checkpoint.published = Some(updated);
         checkpoint.revision = revision;
@@ -175,6 +197,15 @@ impl LoadedWorld {
         let edits = self.edits.read().unwrap();
         edits.clock.apply(info);
         edits.revision
+    }
+    pub fn saved_npcs(&self) -> &[terraria_world::Npc] {
+        self.source.npcs()
+    }
+    pub fn saved_npc_killed(&self, slot: u8) {
+        let mut edits = self.edits.write().unwrap();
+        edits.revision += 1;
+        let revision = edits.revision;
+        edits.removed_npcs.insert(slot, revision);
     }
     pub fn angler_quest(&self, name: &str) -> Packet {
         let edits = self.edits.read().unwrap();
@@ -695,6 +726,37 @@ fn initial_sections(data: &WorldData, personal: [i32; 2], team: u8) -> Vec<[u16;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_npc_removal_uses_original_slots_across_checkpoints() -> Result<(), Error> {
+        let source = World::parse(include_bytes!("../../../docs/fixtures/entry-326.wld").to_vec())?;
+        let first = source.npcs().len() as u8;
+        let types = [1, 244, 243];
+        let inserted = types.map(|kind| terraria_world::Npc {
+            kind,
+            position: [33_400., 3_670.],
+            town: None,
+        });
+        let source = source.with_non_town_npcs(&inserted)?;
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("residents.wld");
+        source.save(&path)?;
+        let world = LoadedWorld::new(source)?;
+        let mut checkpoint = Checkpoint::default();
+        world.saved_npc_killed(first);
+        assert!(world.save_changes(&path, &mut checkpoint)?);
+        world.saved_npc_killed(first + 1);
+        assert!(world.save_changes(&path, &mut checkpoint)?);
+        assert!(!world.save_changes(&path, &mut checkpoint)?);
+        let saved = World::load(path)?;
+        assert_eq!(
+            saved.npcs().iter().map(|npc| npc.kind).collect::<Vec<_>>(),
+            [37, 22, 243]
+        );
+        assert_eq!(saved.npcs().last().unwrap().position, inserted[2].position);
+        Ok(())
+    }
+
     #[test]
     fn catch_up_keeps_a_station_in_one_patch_across_sections() {
         let source =

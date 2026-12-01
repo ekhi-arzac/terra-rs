@@ -1,6 +1,7 @@
 //! The roster owner serializes membership and player updates. Socket writes never run on it.
 mod construction;
 mod death;
+mod enemies;
 mod hurt;
 mod locks;
 mod projectiles;
@@ -24,7 +25,7 @@ use std::{
     time::Duration,
 };
 use terraria_protocol::{
-    Equipment, Error as ProtocolError, Movement, NetworkText, Packet, ProjectileSync,
+    Equipment, Error as ProtocolError, Movement, NetworkText, NpcSync, Packet, ProjectileSync,
 };
 use tokio::{
     io::AsyncWriteExt,
@@ -39,7 +40,7 @@ pub(super) enum Outbound {
 }
 
 pub(super) enum Event {
-    EntryProjectiles(oneshot::Sender<Vec<ProjectileSync>>),
+    EntryEntities(oneshot::Sender<EntryEntities>),
     Join {
         slot: u8,
         character: Box<Character>,
@@ -58,6 +59,12 @@ pub(super) enum Event {
 pub(super) struct WorldEntry {
     pub sections: BTreeSet<[u16; 2]>,
     pub revision: u64,
+    pub entities: EntryEntities,
+}
+
+#[derive(Default)]
+pub(super) struct EntryEntities {
+    pub enemies: Vec<NpcSync>,
     pub projectiles: Vec<ProjectileSync>,
 }
 
@@ -169,6 +176,7 @@ pub(super) struct Roster {
     peers: BTreeMap<u8, Player>,
     drops: Drops,
     projectiles: BTreeMap<(u8, u16), ProjectileSync>,
+    enemies: BTreeMap<u8, enemies::Enemy>,
     world: Option<std::sync::Arc<LoadedWorld>>,
     player_count: std::sync::Arc<std::sync::atomic::AtomicU8>,
 }
@@ -177,10 +185,14 @@ impl Roster {
         world: Option<std::sync::Arc<LoadedWorld>>,
         player_count: std::sync::Arc<std::sync::atomic::AtomicU8>,
     ) -> Self {
+        let enemies = world
+            .as_deref()
+            .map_or_else(BTreeMap::new, enemies::Enemy::load);
         Self {
             peers: BTreeMap::new(),
             drops: Drops::default(),
             projectiles: BTreeMap::new(),
+            enemies,
             world,
             player_count,
         }
@@ -598,8 +610,11 @@ impl Roster {
     }
     fn handle(&mut self, event: Event) -> Result<(), ProtocolError> {
         match event {
-            Event::EntryProjectiles(reply) => {
-                let _ = reply.send(self.entry_projectiles());
+            Event::EntryEntities(reply) => {
+                let _ = reply.send(EntryEntities {
+                    enemies: self.entry_enemies(),
+                    projectiles: self.entry_projectiles(),
+                });
             }
             Event::Join {
                 slot,
@@ -632,7 +647,8 @@ impl Roster {
                     world.catch_up(entry.revision, &player.sections, &mut roster)?;
                 }
                 self.drops.snapshot(&mut roster)?;
-                self.projectile_snapshot(&entry.projectiles, &mut roster)?;
+                self.enemy_snapshot(&entry.entities.enemies, &mut roster)?;
+                self.projectile_snapshot(&entry.entities.projectiles, &mut roster)?;
                 if let Some(world) = &self.world {
                     for resident in &world.residents {
                         roster.extend_from_slice(&resident.home.encode()?);
@@ -768,6 +784,7 @@ impl Roster {
                     Packet::ProjectileRemove(projectile) => {
                         self.remove_projectile(slot, projectile)?
                     }
+                    Packet::NpcStrike(strike) => self.strike_npc(slot, strike)?,
                     Packet::PlayerHurt(hurt) => self.player_hurt(slot, hurt)?,
                     Packet::PlayerDeath(death) => self.player_death(death)?,
                     Packet::Spawn(spawn) => self.respawn(spawn)?,
@@ -1376,6 +1393,7 @@ fn update(frame: &terraria_protocol::Frame, slot: u8) -> Result<Packet, Protocol
             | 19
             | 21
             | 27
+            | 28
             | 29
             | 30
             | 31
@@ -1422,6 +1440,7 @@ fn update(frame: &terraria_protocol::Frame, slot: u8) -> Result<Packet, Protocol
         | Packet::TileLock { .. }
         | Packet::ProjectileSync(_)
         | Packet::ProjectileRemove(_)
+        | Packet::NpcStrike(_)
         | Packet::RequestSection(_) => {}
         Packet::DroppedItem(i)
             if (0..=terraria_protocol::NEW_ITEM).contains(&i.slot)

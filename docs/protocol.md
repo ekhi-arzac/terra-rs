@@ -104,17 +104,21 @@ The server also sends packet 151 when it destroys an eligible unreserved drop in
 
 For supported ore transformations, packet 21 updates the existing slot with the new item ID and the same count. Flag bit 2 carries the converted marker and a cooldown starting at 1.0. Entry snapshots use the current position and cooldown. Packet 22 can assign the transformed stack to a nearby player after its cooldown reaches zero.
 
-## Town NPCs on release 329
+## NPCs on release 329
 
 | ID | Direction and layout |
 | --- | --- |
 | 23 | Server update. The slot and generation occupy one byte each. Position and velocity each contain two f32 components, followed by a u16 target and two flag bytes. In the first byte bits 0 and 1 encode facing and vertical direction, bits 2–5 select four optional f32 AI values, bit 6 encodes sprite direction, and bit 7 signals full life. The selected AI values precede the i16 net type. In the second byte bits 0–4 signal player scaling, statue origin, difficulty override, new spawn, and shimmer. Scaling adds a u8 player count and difficulty adds an f32. For partial life, a width byte of 1, 2 or 4 precedes signed life of that width. Catchable types append the release owner's byte. |
+| 28 | Strike in either direction. A u8 NPC slot and u8 generation precede i16 damage, f32 knockback, u8 direction plus one and a u8 critical flag. |
 | 40 | A player byte and an i16 NPC slot. Slot −1 ends a conversation. The roster uses the sending connection as the player and relays starts with supported residents and ends to the other players. |
 | 54 | Server buff list. An i16 NPC slot precedes up to 20 pairs of u16 buff type and remaining time. A zero u16 type terminates the list. |
 | 56 | The client requests an i16 NPC slot. The server replies with the slot, a .NET name string and the i32 variation. |
 | 60 | An i16 slot, i16 home X and Y in tiles, and a status byte. Server status 1 is homeless and 2 is an assigned house. Status 0 is a housed resident without a room-manager assignment. Player-initiated moves and eviction are pending. |
+| 162 | Empty server acknowledgement. The attacker receives one per decoded strike report, including stale generations. |
 
 Section delivery includes the supported local residents. The full initial resident and buff list precedes the spawn invitation. Housing follows player spawn and precedes the entry acknowledgement.
+
+The server matches a strike against the active enemy's slot and generation. It acknowledges the attacker, relays an accepted strike to other players and sends updated life in packet 23. The life field uses the width determined by the NPC's maximum life, including for the zero-life removal. Live enemies appear before the spawn invitation and are refreshed before the entry acknowledgement. A death between the two snapshots clears the earlier instance.
 
 
 ## Angler quest status

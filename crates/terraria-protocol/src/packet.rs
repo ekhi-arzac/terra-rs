@@ -140,6 +140,8 @@ pub enum Packet {
     },
     RemoveItem(i16),
     NpcSync(crate::NpcSync),
+    NpcStrike(crate::NpcStrike),
+    NpcDamageAck,
     NpcBuffs {
         slot: i16,
         buffs: Vec<(u16, u16)>,
@@ -295,6 +297,8 @@ impl Packet {
             Self::ReleaseItem { .. } => 39,
             Self::RemoveItem(_) => 151,
             Self::NpcSync(_) => 23,
+            Self::NpcStrike(_) => 28,
+            Self::NpcDamageAck => 162,
             Self::NpcBuffs { .. } => 54,
             Self::RequestNpcName(_) | Self::NpcName { .. } => 56,
             Self::NpcConversation { .. } => 40,
@@ -504,6 +508,8 @@ impl Packet {
                 }
             }
             23 if !from_client => Self::NpcSync(crate::NpcSync::read(&mut r)?),
+            28 => Self::NpcStrike(crate::NpcStrike::read(&mut r)?),
+            162 if !from_client => Self::NpcDamageAck,
             54 if !from_client => {
                 let slot = r.i16()?;
                 let mut buffs = Vec::new();
@@ -769,6 +775,8 @@ impl Packet {
                 out.put_i16_le(*chest);
             }
             Self::NpcSync(npc) => npc.write(&mut out)?,
+            Self::NpcStrike(strike) => strike.write(&mut out)?,
+            Self::NpcDamageAck => {}
             Self::NpcBuffs { slot, buffs } => {
                 if buffs.len() > 20 || buffs.iter().any(|(kind, _)| *kind == 0) {
                     return Err(Error::Invalid("NPC buffs"));

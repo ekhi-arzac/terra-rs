@@ -17,6 +17,8 @@ Linux x86-64 passed the workspace tests, formatting, Clippy with warnings denied
 
 ## Next engineering tasks
 
+Shared NPC hit reporting, health, death and save/reload now pass the classic Blue and Rainbow Slime fixture. Natural spawning, movement, contact damage and loot are the next combat dependencies.
+
 1. Revalidate housing after terrain changes and expand resident state synchronization. Initial town state matched 30 residents in a save with stale open-air housing.
 2. Implement remaining entry modules and spectator-following terrain delivery. Keep the reported reference-only packet counts visible as coverage expands.
 3. Extend the resource loop with more Shimmer and lava rules, broader inventory capacity checks and tree growth. Dry drops settle on flat terrain, half-blocks, slopes and stairs, and resettle after a support is mined or hammered. Flat and half-block conveyor transport, inactive belts, pickup, placement and belt recovery passed three-client reference comparisons. The rebuilt belts survived shutdown and reload. Ground stacks and nearby quick-stack share verified limits for common materials. Three-client tests covered ground merges, remainders, reservation separation and pickup.

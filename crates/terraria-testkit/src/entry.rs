@@ -4,12 +4,19 @@ use terraria_network::{read_frame, write_packet};
 use terraria_protocol::{Packet, Spawn};
 use tokio::net::TcpStream;
 
+#[derive(Clone, Copy)]
+pub(super) enum NpcCapture {
+    Ignore,
+    Town,
+    All,
+}
+
 pub(super) async fn run(
     stream: &mut TcpStream,
     player: u8,
     log: &mut Vec<Packet>,
     personal: [i32; 2],
-    capture_town: bool,
+    npc_capture: NpcCapture,
     name: Option<&str>,
 ) -> Result<()> {
     if let Some(name) = name {
@@ -56,8 +63,13 @@ pub(super) async fn run(
         let frame = read_frame(stream).await?.ok_or("EOF during world entry")?;
         match frame.id {
             2 => return Err(format!("server closed entry: {:?}", Packet::decode(&frame)?).into()),
-            23 | 54 if capture_town && !invited => log.push(Packet::decode(&frame)?),
-            60 if capture_town => log.push(Packet::decode(&frame)?),
+            23 | 54
+                if matches!(npc_capture, NpcCapture::All)
+                    || (matches!(npc_capture, NpcCapture::Town) && !invited) =>
+            {
+                log.push(Packet::decode(&frame)?)
+            }
+            60 if matches!(npc_capture, NpcCapture::Town) => log.push(Packet::decode(&frame)?),
             7 | 9 | 10 | 16 | 20 | 21 | 22 | 27 | 30 | 32 | 45 | 49 | 74 | 101 | 129 | 135
             | 136 | 155 | 82
                 if frame.id != 82 || frame.payload.starts_with(&[11, 0, 0]) =>

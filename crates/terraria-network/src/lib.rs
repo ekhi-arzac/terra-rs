@@ -146,14 +146,24 @@ async fn connection(
                 entry.sections = world.transfer(&mut stream, spawn, team).await?;
                 let (reply, snapshot) = oneshot::channel();
                 events
-                    .send(Event::EntryProjectiles(reply))
+                    .send(Event::EntryEntities(reply))
                     .await
                     .map_err(|_| io::Error::other("roster closed"))?;
-                entry.projectiles = snapshot
+                entry.entities = snapshot
                     .await
                     .map_err(|_| io::Error::other("roster closed"))?;
                 let mut end_of_transfer = BytesMut::new();
-                for &projectile in &entry.projectiles {
+                for &enemy in &entry.entities.enemies {
+                    end_of_transfer.extend_from_slice(&Packet::NpcSync(enemy).encode()?);
+                    end_of_transfer.extend_from_slice(
+                        &Packet::NpcBuffs {
+                            slot: i16::from(enemy.slot),
+                            buffs: Vec::new(),
+                        }
+                        .encode()?,
+                    );
+                }
+                for &projectile in &entry.entities.projectiles {
                     end_of_transfer
                         .extend_from_slice(&Packet::ProjectileSync(projectile).encode()?);
                 }

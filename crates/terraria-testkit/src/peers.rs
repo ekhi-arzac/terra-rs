@@ -24,6 +24,16 @@ pub(super) async fn join_named(
     log: &mut Vec<Packet>,
     name: Option<&str>,
 ) -> Result<(TcpStream, u8, [i16; 2], Option<[u16; 2]>)> {
+    join_with_npcs(addr, password, log, name, entry::NpcCapture::Ignore).await
+}
+
+pub(super) async fn join_with_npcs(
+    addr: SocketAddr,
+    password: Option<&str>,
+    log: &mut Vec<Packet>,
+    name: Option<&str>,
+    npc_capture: entry::NpcCapture,
+) -> Result<(TcpStream, u8, [i16; 2], Option<[u16; 2]>)> {
     let mut stream = TcpStream::connect(addr).await?;
     write_packet(&mut stream, &Packet::Hello(GREETING.into())).await?;
     let mut response = receive(&mut stream, log).await?;
@@ -38,7 +48,7 @@ pub(super) async fn join_named(
     let Packet::AssignSlot { player, .. } = response else {
         return Err("admission failed".into());
     };
-    entry::run(&mut stream, player, log, [-1, -1], false, name).await?;
+    entry::run(&mut stream, player, log, [-1, -1], npc_capture, name).await?;
     let info = log
         .iter()
         .find_map(|p| match p {

@@ -2,6 +2,63 @@
 use crate::wire::{Error, Reader};
 use bytes::{BufMut, BytesMut};
 
+pub const MAX_NPCS: u8 = 200;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NpcStrike {
+    pub slot: u8,
+    pub generation: u8,
+    pub damage: i16,
+    pub knockback: f32,
+    pub direction: i8,
+    pub critical: bool,
+}
+
+impl NpcStrike {
+    pub(crate) fn read(r: &mut Reader<'_>) -> Result<Self, Error> {
+        let strike = Self {
+            slot: r.byte()?,
+            generation: r.byte()?,
+            damage: r.i16()?,
+            knockback: r.f32()?,
+            direction: match r.byte()? {
+                0 => -1,
+                1 => 0,
+                2 => 1,
+                _ => return Err(Error::Invalid("NPC strike direction")),
+            },
+            critical: match r.byte()? {
+                0 => false,
+                1 => true,
+                _ => return Err(Error::Invalid("NPC strike critical flag")),
+            },
+        };
+        strike.validate()?;
+        Ok(strike)
+    }
+
+    fn validate(&self) -> Result<(), Error> {
+        if self.slot >= MAX_NPCS || !self.knockback.is_finite() {
+            return Err(Error::Invalid("NPC strike fields"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn write(&self, w: &mut BytesMut) -> Result<(), Error> {
+        self.validate()?;
+        if !(-1..=1).contains(&self.direction) {
+            return Err(Error::Invalid("NPC strike direction"));
+        }
+        w.put_u8(self.slot);
+        w.put_u8(self.generation);
+        w.put_i16_le(self.damage);
+        w.put_f32_le(self.knockback);
+        w.put_u8((self.direction + 1) as u8);
+        w.put_u8(u8::from(self.critical));
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NpcLife {
     Full,
@@ -89,7 +146,7 @@ impl NpcSync {
         Ok(npc)
     }
     fn validate(&self) -> Result<(), Error> {
-        if self.slot >= 200
+        if self.slot >= MAX_NPCS
             || self.release_owner.is_some() != catchable(self.kind)
             || !self
                 .position

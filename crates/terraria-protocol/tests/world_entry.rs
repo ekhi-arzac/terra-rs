@@ -375,3 +375,37 @@ fn resident_capture_and_optional_npc_fields() {
         assert!(Packet::decode(&frame(23, &extra)).is_err());
     }
 }
+
+#[test]
+fn npc_strike_and_ack_wire_layouts() {
+    use terraria_protocol::NpcStrike;
+    let hit = Packet::NpcStrike(NpcStrike {
+        slot: 2,
+        generation: 0,
+        damage: 8,
+        knockback: 0.,
+        direction: 1,
+        critical: true,
+    });
+    let payload = [2, 0, 8, 0, 0, 0, 0, 0, 2, 1];
+    assert_eq!(hit.encode().unwrap()[3..], payload);
+    assert_eq!(Packet::decode(&frame(28, &payload)).unwrap(), hit);
+    assert_eq!(Packet::decode_client(&frame(28, &payload)).unwrap(), hit);
+    for end in 0..payload.len() {
+        assert!(Packet::decode_client(&frame(28, &payload[..end])).is_err());
+    }
+    assert!(Packet::decode_client(&frame(28, &[payload.as_slice(), &[0]].concat())).is_err());
+    for (offset, bad_value) in [(0, 200), (8, 3), (9, 2)] {
+        let mut malformed = payload;
+        malformed[offset] = bad_value;
+        assert!(Packet::decode_client(&frame(28, &malformed)).is_err());
+    }
+    let mut malformed = payload;
+    malformed[4..8].copy_from_slice(&f32::INFINITY.to_le_bytes());
+    assert!(Packet::decode_client(&frame(28, &malformed)).is_err());
+    let ack = Packet::NpcDamageAck;
+    assert_eq!(ack.encode().unwrap()[..], [3, 0, 162]);
+    assert_eq!(Packet::decode(&frame(162, &[])).unwrap(), ack);
+    assert!(Packet::decode(&frame(162, &[0])).is_err());
+    assert!(Packet::decode_client(&frame(162, &[])).is_err());
+}

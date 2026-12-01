@@ -1,4 +1,4 @@
-use super::{AnglerState, Chest, Error, SECTION_COUNT, Sign, Tile, World, WorldClock};
+use super::{AnglerState, Chest, Error, Npc, SECTION_COUNT, Sign, Tile, World, WorldClock};
 use bytes::{BufMut, BytesMut};
 use std::{
     collections::BTreeMap,
@@ -16,9 +16,10 @@ pub struct ChestStack {
 }
 
 #[derive(Default)]
-struct HeaderChanges<'a> {
+struct StateChanges<'a> {
     clock: Option<WorldClock>,
     angler: Option<&'a AnglerState>,
+    non_town_npcs: Option<&'a [Npc]>,
 }
 
 impl World {
@@ -43,7 +44,7 @@ impl World {
             names,
             &BTreeMap::new(),
             &BTreeMap::new(),
-            HeaderChanges::default(),
+            StateChanges::default(),
         )
     }
 
@@ -59,7 +60,7 @@ impl World {
             &BTreeMap::new(),
             containers,
             &BTreeMap::new(),
-            HeaderChanges::default(),
+            StateChanges::default(),
         )
     }
 
@@ -105,15 +106,43 @@ impl World {
         clock: WorldClock,
         angler: Option<&AnglerState>,
     ) -> Result<World, Error> {
+        self.checkpoint_with_npcs(blocks, containers, signs, clock, angler, None)
+    }
+
+    pub fn checkpoint_with_npcs(
+        &self,
+        blocks: &BTreeMap<[i16; 2], Tile>,
+        containers: &BTreeMap<(i32, i32), Option<Chest>>,
+        signs: &BTreeMap<(i32, i32), Option<Sign>>,
+        clock: WorldClock,
+        angler: Option<&AnglerState>,
+        non_town_npcs: Option<&[Npc]>,
+    ) -> Result<World, Error> {
         self.with_changes(
             blocks,
             &BTreeMap::new(),
             &BTreeMap::new(),
             containers,
             signs,
-            HeaderChanges {
+            StateChanges {
                 clock: Some(clock),
                 angler,
+                non_town_npcs,
+            },
+        )
+    }
+
+    /// Replace the saved non-town records while retaining the other NPC data.
+    pub fn with_non_town_npcs(&self, npcs: &[Npc]) -> Result<World, Error> {
+        self.with_changes(
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            StateChanges {
+                non_town_npcs: Some(npcs),
+                ..Default::default()
             },
         )
     }
@@ -125,7 +154,7 @@ impl World {
         names: &BTreeMap<i16, String>,
         containers: &BTreeMap<(i32, i32), Option<Chest>>,
         signs: &BTreeMap<(i32, i32), Option<Sign>>,
-        header: HeaderChanges<'_>,
+        state: StateChanges<'_>,
     ) -> Result<World, Error> {
         if names.iter().any(|(&index, name)| {
             self.chests.get(index as usize).is_none() || name.encode_utf16().count() > 20
@@ -133,18 +162,18 @@ impl World {
             return Err(Error::Invalid("chest rename"));
         }
         let mut out = BytesMut::with_capacity(self.data.len());
-        self.write_header(&mut out, header)?;
+        self.write_header(&mut out, &state)?;
         let mut offsets = self.offsets;
         offsets[1] = out.len();
         if blocks.is_empty() && slots.is_empty() && names.is_empty() && containers.is_empty() {
-            if signs.is_empty() && offsets[1] == self.offsets[1] {
+            if signs.is_empty() && state.non_town_npcs.is_none() && offsets[1] == self.offsets[1] {
                 out.extend_from_slice(&self.data[self.offsets[1]..]);
                 return self.validate_revision(out);
             }
             out.extend_from_slice(&self.data[self.offsets[1]..self.offsets[2]]);
             offsets[2] = out.len();
             out.extend_from_slice(&self.data[self.offsets[2]..self.offsets[3]]);
-            return self.finish_sections(out, offsets, signs);
+            return self.finish_sections(out, offsets, signs, state.non_town_npcs);
         }
         for (x, column) in self.columns.windows(2).enumerate() {
             let raw = &self.data[column[0]..column[1]];
@@ -268,10 +297,10 @@ impl World {
         if written != slots.len() {
             return Err(Error::Invalid("save chest slot"));
         }
-        self.finish_sections(out, offsets, signs)
+        self.finish_sections(out, offsets, signs, state.non_town_npcs)
     }
 
-    fn write_header(&self, out: &mut BytesMut, changes: HeaderChanges<'_>) -> Result<(), Error> {
+    fn write_header(&self, out: &mut BytesMut, changes: &StateChanges<'_>) -> Result<(), Error> {
         out.extend_from_slice(&self.data[..self.offsets[1]]);
         if changes.clock.is_none() && changes.angler.is_none() {
             return Ok(());
@@ -310,6 +339,7 @@ impl World {
         mut out: BytesMut,
         mut offsets: [usize; SECTION_COUNT + 1],
         signs: &BTreeMap<(i32, i32), Option<Sign>>,
+        non_town_npcs: Option<&[Npc]>,
     ) -> Result<World, Error> {
         offsets[3] = out.len();
         if signs.is_empty() {
@@ -317,11 +347,17 @@ impl World {
         } else {
             self.write_signs(&mut out, signs)?;
         }
-        let tail_start = out.len();
-        for (i, offset) in offsets.iter_mut().enumerate().take(SECTION_COUNT).skip(4) {
-            *offset = tail_start + (self.offsets[i] - self.offsets[4]);
+        offsets[4] = out.len();
+        if let Some(npcs) = non_town_npcs {
+            self.write_non_town_npcs(&mut out, npcs)?;
+        } else {
+            out.extend_from_slice(&self.data[self.offsets[4]..self.offsets[5]]);
         }
-        out.extend_from_slice(&self.data[self.offsets[4]..]);
+        let tail_start = out.len();
+        for (i, offset) in offsets.iter_mut().enumerate().take(SECTION_COUNT).skip(5) {
+            *offset = tail_start + (self.offsets[i] - self.offsets[5]);
+        }
+        out.extend_from_slice(&self.data[self.offsets[5]..]);
         for (field, &offset) in out[26..26 + 4 * SECTION_COUNT]
             .as_chunks_mut::<4>()
             .0
@@ -335,6 +371,26 @@ impl World {
             );
         }
         self.validate_revision(out)
+    }
+
+    fn write_non_town_npcs(&self, out: &mut BytesMut, npcs: &[Npc]) -> Result<(), Error> {
+        let towns = self.npcs.iter().filter(|npc| npc.town.is_some()).count();
+        if npcs.len() > usize::from(terraria_protocol::MAX_NPCS) - towns {
+            return Err(Error::Invalid("saved NPC slot limit"));
+        }
+        out.extend_from_slice(&self.data[self.offsets[4]..self.non_town_npc_start]);
+        for npc in npcs {
+            if npc.town.is_some() || !npc.position.iter().all(|n| n.is_finite()) {
+                return Err(Error::Invalid("non-town NPC record"));
+            }
+            out.put_u8(1);
+            out.put_i32_le(npc.kind);
+            for value in npc.position {
+                out.put_f32_le(value);
+            }
+        }
+        out.put_u8(0);
+        Ok(())
     }
 
     fn write_signs(

@@ -96,6 +96,7 @@ pub struct World {
     entities: Vec<TileEntity>,
     npcs: Vec<Npc>,
     shimmered: Vec<i32>,
+    non_town_npc_start: usize,
 }
 
 impl World {
@@ -185,13 +186,18 @@ impl World {
         columns.push(offsets[2]);
         let chests = read_chests(&data[offsets[2]..offsets[3]])?;
         let signs = read_signs(&data[offsets[3]..offsets[4]])?;
-        let (shimmered, npcs) = npcs::read(&data[offsets[4]..offsets[5]])?;
+        let npcs::NpcSection {
+            shimmered,
+            npcs,
+            non_town_start,
+        } = npcs::read(&data[offsets[4]..offsets[5]])?;
         let entities = sections::entities(&data[offsets[5]..offsets[6]])?;
         Ok(Self {
             data,
             entities,
             npcs,
             shimmered,
+            non_town_npc_start: offsets[4] + non_town_start,
             meta,
             flags,
             important,

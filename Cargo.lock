@@ -486,6 +486,7 @@ name = "terraria-network"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "tempfile",
  "terraria-protocol",
  "terraria-world",
  "thiserror",
