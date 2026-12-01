@@ -225,7 +225,9 @@ The three-player `terraria-testkit hurt ADDR` probe passed against the installed
 
 The three-client `terraria-testkit npc-combat ADDR` probe matched Terraria 1.4.6.1 for Blue and Rainbow Slimes loaded from a classic fixture. Both servers acknowledged stale-generation strikes without relaying them. After critical hits from the first player, a late entrant saw 11 of 25 and 306 of 400 life. The second player defeated both enemies, and all three connected clients saw their removal. A fresh entrant saw neither enemy. The Rust checkpoint reloaded with both defeated records removed and the town residents intact.
 
-Create separate copies with `terraria-testkit npc-combat-fixture NEW_DIR` and start each server using its own `npc-combat.wld`. Rust accepts player-reported damage for these two classic enemy types. Natural spawning, enemy movement, knockback, attack validation, loot and banner progress remain open.
+The three-client `terraria-testkit npc-motion ADDR` probe observed a nonlethal hit push the Blue Slime upward. Players then removed its floor and a late entrant saw it resting 96 pixels lower with the same 22 life. Both servers passed. The Rust regression also verified the connected observer's landing update and reloaded the new position and the mined floor from the shutdown save.
+
+Create separate copies with `terraria-testkit npc-combat-fixture NEW_DIR` and start each server using its own `npc-combat.wld`. The motion probe edits the fixture. The Rust simulation covers gravity, dry terrain collision and knockback for these two classic enemy types. Natural spawning, autonomous AI, swimming, attack validation, loot and banner progress remain open.
 
 ## Client projectile messages
 

@@ -1,28 +1,33 @@
 //! Observe hits, health and removal for world-loaded enemies.
 use super::{
     Result,
+    construction::send_edit,
     entry::NpcCapture,
     peers::{join_with_npcs, observe},
     resources::next,
 };
-use std::{collections::BTreeMap, net::SocketAddr, path::Path};
+use std::{collections::BTreeMap, net::SocketAddr, path::Path, time::Duration};
 use terraria_network::{read_frame, write_packet};
 use terraria_protocol::{NpcLife, NpcStrike, NpcSync, Packet, Vitals};
 use terraria_world::{Npc, Tile, World};
 use tokio::net::TcpStream;
 
 const CASES: [(i32, i16, NpcLife); 2] = [(1, 8, NpcLife::Byte(11)), (244, 60, NpcLife::Short(306))];
+const LEFT: i16 = 2104;
+const FLOOR: i16 = 236;
+const LOWER: i16 = 242;
 
 fn fixture() -> Result<World> {
     let world = World::parse(include_bytes!("../../../docs/fixtures/entry-326.wld").to_vec())?;
     let mut tiles = BTreeMap::new();
     let mut npcs = Vec::new();
     for (index, (kind, _, _)) in CASES.into_iter().enumerate() {
-        let left = 2104 + index as i16 * 14;
-        let floor = 236;
+        let left = LEFT + index as i16 * 14;
+        let floor = FLOOR;
         for x in left..=left + 11 {
-            for y in floor - 8..=floor {
-                let wall = x == left || x == left + 11 || y == floor || y == floor - 8;
+            for y in floor - 8..=LOWER {
+                let wall =
+                    x == left || x == left + 11 || matches!(y, FLOOR | LOWER) || y == floor - 8;
                 tiles.insert(
                     [x, y],
                     Tile {
@@ -181,11 +186,110 @@ pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<()> 
     Ok(())
 }
 
+pub(super) async fn run_motion(
+    addr: SocketAddr,
+    password: Option<&str>,
+    live_landing: bool,
+) -> Result<()> {
+    let mut log = Vec::new();
+    let (mut hitter, _) = join(addr, password, &mut log).await?;
+    let (mut observer, _) = join(addr, password, &mut Vec::new()).await?;
+    let blue = last_npc(&log, 1).ok_or("missing loaded Blue Slime")?;
+    let tap = NpcStrike {
+        slot: blue.slot,
+        generation: blue.generation,
+        damage: 4,
+        direction: 1,
+        critical: false,
+        knockback: 8.,
+    };
+    strike(&mut hitter, &mut [&mut observer], tap).await?;
+    loop {
+        if let Packet::NpcSync(npc) = next(&mut observer, 23).await?
+            && npc.slot == blue.slot
+            && npc.life == NpcLife::Byte(22)
+            && npc.velocity[1] < -1.
+        {
+            break;
+        }
+    }
+    for column in LEFT + 1..=LEFT + 10 {
+        send_edit(&mut hitter, &mut observer, 0, [column, FLOOR], 0, |tile| {
+            tile.block.is_none()
+        })
+        .await?;
+    }
+    let at_bottom = |npc: NpcSync| {
+        npc.slot == blue.slot
+            && npc.life == NpcLife::Byte(22)
+            && npc.position[1] == f32::from(LOWER) * 16. - 18.
+            && npc.velocity[1] == 0.
+    };
+    if live_landing {
+        loop {
+            if let Packet::NpcSync(npc) = next(&mut observer, 23).await?
+                && at_bottom(npc)
+            {
+                break;
+            }
+        }
+    }
+    for _ in 0..8 {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        log.clear();
+        let (_late, _) = join(addr, password, &mut log).await?;
+        if last_npc(&log, 1).is_some_and(at_bottom) {
+            println!(
+                "Verified live knockback, loss of terrain support and a late join on the lower floor."
+            );
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "late entrant missed the settled slime: {:?}",
+        last_npc(&log, 1)
+    )
+    .into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
     use tokio::{net::TcpListener, sync::oneshot, time::timeout};
+
+    #[tokio::test]
+    async fn players_share_knockback_and_save_the_landing_position() -> Result<()> {
+        let world = fixture()?;
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("npc-motion.wld");
+        world.save(&path)?;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+        let addr = listener.local_addr()?;
+        let (stop, closed) = oneshot::channel();
+        let server = tokio::spawn(terraria_network::serve_with_save(
+            listener,
+            4.try_into()?,
+            String::new(),
+            Some(world),
+            Some(path.clone()),
+            async {
+                let _ = closed.await;
+            },
+        ));
+        timeout(Duration::from_secs(8), run_motion(addr, None, true)).await??;
+        stop.send(())
+            .map_err(|_| "server stopped before shutdown")?;
+        server.await??;
+        let saved = World::load(path)?;
+        let blue = saved
+            .npcs()
+            .iter()
+            .find(|npc| npc.kind == 1)
+            .ok_or("missing saved Blue Slime")?;
+        assert_eq!(blue.position[1], f32::from(LOWER) * 16. - 18.);
+        assert!(saved.tile((LEFT + 1) as u32, FLOOR as u32)?.block.is_none());
+        Ok(())
+    }
 
     #[tokio::test]
     async fn players_share_hits_and_defeated_saved_npcs_stay_removed() -> Result<()> {

@@ -1,5 +1,5 @@
 //! Advance the wire-visible state of immersed ore and its converted stack.
-use super::motion::{SampleTile, TILE_SIZE};
+use crate::collision::{SampleTile, TILE_SIZE};
 use crate::item_rules::shimmer_ore;
 use terraria_protocol::DroppedItem;
 use terraria_world::Liquid;

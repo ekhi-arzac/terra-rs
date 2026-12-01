@@ -583,6 +583,11 @@ impl Roster {
                 *cooldown = cooldown.saturating_sub(1);
             }
         }
+        if !self.enemies.is_empty()
+            && let Some(world) = self.world.clone()
+        {
+            self.advance_enemies(&world)?;
+        }
         if !self.drops.is_empty()
             && let Some(world) = &self.world
         {

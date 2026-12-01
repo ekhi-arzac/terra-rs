@@ -64,6 +64,11 @@ struct TileEdit {
     footprint: Option<TileBounds>,
 }
 
+struct SavedNpcEdit {
+    revision: u64,
+    position: Option<[f32; 2]>,
+}
+
 #[derive(Default)]
 struct WorldEdits {
     clock: terraria_world::WorldClock,
@@ -75,7 +80,7 @@ struct WorldEdits {
     revision: u64,
     containers: crate::containers::Containers,
     signs: signs::Signs,
-    removed_npcs: BTreeMap<u8, u64>,
+    saved_npc_edits: BTreeMap<u8, SavedNpcEdit>,
 }
 
 /// Owned by the single disk writer. Readers continue using the original world and live edits.
@@ -115,18 +120,25 @@ impl LoadedWorld {
         let clock = edits.clock;
         let angler = (edits.angler_revision > checkpoint.revision).then(|| edits.angler.clone());
         let npcs = edits
-            .removed_npcs
+            .saved_npc_edits
             .values()
-            .any(|&r| r > checkpoint.revision)
+            .any(|edit| edit.revision > checkpoint.revision)
             .then(|| {
                 self.source
                     .npcs()
                     .iter()
                     .enumerate()
-                    .filter(|(index, npc)| {
-                        npc.town.is_none() && !edits.removed_npcs.contains_key(&(*index as u8))
+                    .filter(|(_, npc)| npc.town.is_none())
+                    .filter_map(|(index, npc)| {
+                        let position = match edits.saved_npc_edits.get(&(index as u8)) {
+                            Some(edit) => edit.position?,
+                            None => npc.position,
+                        };
+                        Some(terraria_world::Npc {
+                            position,
+                            ..npc.clone()
+                        })
                     })
-                    .map(|(_, npc)| npc.clone())
                     .collect::<Vec<_>>()
             });
         drop(edits);
@@ -201,11 +213,27 @@ impl LoadedWorld {
     pub fn saved_npcs(&self) -> &[terraria_world::Npc] {
         self.source.npcs()
     }
+
+    pub fn surface(&self) -> f64 {
+        self.source.metadata().surface
+    }
+
     pub fn saved_npc_killed(&self, slot: u8) {
+        self.update_saved_npcs(&[(slot, None)]);
+    }
+
+    pub fn update_saved_npcs(&self, changes: &[(u8, Option<[f32; 2]>)]) {
+        if changes.is_empty() {
+            return;
+        }
         let mut edits = self.edits.write().unwrap();
         edits.revision += 1;
         let revision = edits.revision;
-        edits.removed_npcs.insert(slot, revision);
+        for &(slot, position) in changes {
+            edits
+                .saved_npc_edits
+                .insert(slot, SavedNpcEdit { revision, position });
+        }
     }
     pub fn angler_quest(&self, name: &str) -> Packet {
         let edits = self.edits.read().unwrap();
@@ -262,7 +290,7 @@ impl LoadedWorld {
         self.tile_at(pos, &self.edits.read().unwrap())
     }
 
-    pub(super) fn with_drop_tiles<R>(
+    pub(super) fn with_tile_cache<R>(
         &self,
         use_tiles: impl FnOnce(u64, &mut dyn FnMut([i16; 2]) -> Option<Tile>) -> R,
     ) -> R {

@@ -146,7 +146,7 @@ impl Drops {
     pub fn advance(&mut self, world: &LoadedWorld) -> Vec<Packet> {
         let mut updates = self.merge_nearby();
         let mut burned = Vec::new();
-        world.with_drop_tiles(|revision, tile_at| {
+        world.with_tile_cache(|revision, tile_at| {
             for entry in self.active.values_mut() {
                 let position = entry.item.position;
                 let velocity = entry.item.velocity;

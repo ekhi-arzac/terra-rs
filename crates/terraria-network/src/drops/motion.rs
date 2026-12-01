@@ -1,20 +1,13 @@
 //! Fixed-step movement for ordinary drops on terrain and in supported liquids.
 use super::shimmer;
-use crate::terrain::is_solid_floor;
+use crate::collision::{SampleTile, TILE_SIZE, contact, tile_span};
 use terraria_protocol::DroppedItem;
-use terraria_world::{Liquid, Tile};
+use terraria_world::Liquid;
 
 // WorldItem uses a 16-by-16 collision box independent of the item type.
-pub(super) const TILE_SIZE: f32 = 16.;
 const ITEM_SIZE: f32 = 16.;
 const GRAVITY: f32 = 0.1;
 const FALL_LIMIT: f32 = 7.;
-
-pub(super) type SampleTile<'a> = dyn FnMut([i16; 2]) -> Option<Tile> + 'a;
-
-fn tile_span(start: f32, extent: f32) -> std::ops::RangeInclusive<i16> {
-    (start / TILE_SIZE).floor() as i16..=((start + extent) / TILE_SIZE).ceil() as i16 - 1
-}
 
 fn immersion([x, y]: [f32; 2], tile_at: &mut SampleTile<'_>) -> Option<Liquid> {
     // Liquid contact uses the central 10-by-8 region of the item box.
@@ -40,75 +33,6 @@ fn immersion([x, y]: [f32; 2], tile_at: &mut SampleTile<'_>) -> Option<Liquid> {
 fn floats(item: i16) -> bool {
     // ItemNoGravity entries in the installed release.
     matches!(item, 520 | 521 | 547..=549 | 575 | 3453..=3459 | 3580 | 3581 | 4143)
-}
-
-// Return the first face of the solid shape along the sweep axis. The other axis
-// supplies the overlap within this tile, so a diagonal can use either box corner.
-fn surface(mut tile: Tile, axis: usize, forward: bool, [low, high]: [f32; 2]) -> Option<f32> {
-    let shape = (tile.flags[1] & 0x70) >> 4;
-    tile.flags[1] &= !0x70;
-    if shape > 5 || !is_solid_floor(tile) || (tile.block == Some(19) && (axis == 0 || !forward)) {
-        return None;
-    }
-    Some(match (axis, forward, shape) {
-        (1, true, 1) => 8.,
-        (1, true, 2) => low,
-        (1, true, 3) => TILE_SIZE - high,
-        (1, false, 4) => TILE_SIZE - low,
-        (1, false, 5) => high,
-        (0, _, 1) if high <= 8. => return None,
-        (0, false, 2) => high,
-        (0, true, 3) => TILE_SIZE - high,
-        (0, false, 4) => TILE_SIZE - low,
-        (0, true, 5) => low,
-        (_, true, _) => 0.,
-        (_, false, _) => TILE_SIZE,
-    })
-}
-
-fn contact(
-    position: [f32; 2],
-    axis: usize,
-    target: f32,
-    tile_at: &mut SampleTile<'_>,
-) -> Option<f32> {
-    let start = position[axis];
-    let forward = target > start;
-    if target == start {
-        return None;
-    }
-    let leading = if forward { ITEM_SIZE } else { 0. };
-    let span = start.min(target)..=start.max(target);
-    let first = ((*span.start() + leading) / TILE_SIZE).floor() as i16 - i16::from(!forward);
-    let last = ((*span.end() + leading) / TILE_SIZE).floor() as i16;
-    let other_start = position[1 - axis];
-    let mut nearest = None;
-    for crossed in first..=last {
-        for other in tile_span(other_start, ITEM_SIZE) {
-            let address = if axis == 0 {
-                [crossed, other]
-            } else {
-                [other, crossed]
-            };
-            let tile_start = f32::from(other) * TILE_SIZE;
-            let overlap = [
-                (other_start - tile_start).max(0.),
-                (other_start + ITEM_SIZE - tile_start).min(TILE_SIZE),
-            ];
-            let Some(face) =
-                tile_at(address).and_then(|tile| surface(tile, axis, forward, overlap))
-            else {
-                continue;
-            };
-            let impact = f32::from(crossed) * TILE_SIZE + face - leading;
-            if span.contains(&impact)
-                && nearest.is_none_or(|hit| if forward { impact < hit } else { impact > hit })
-            {
-                nearest = Some(impact);
-            }
-        }
-    }
-    nearest
 }
 
 fn damp(component: f32) -> f32 {
@@ -197,7 +121,7 @@ pub(super) fn advance(
     for (axis, limit) in limits.into_iter().enumerate() {
         let desired = item.position[axis] + item.velocity[axis];
         let target = desired.clamp(0., limit);
-        let impact = contact(item.position, axis, target, tile_at);
+        let impact = contact(item.position, [ITEM_SIZE; 2], axis, target, tile_at);
         if impact.is_some() || desired != target {
             item.position[axis] = impact.unwrap_or(target);
             item.velocity[axis] = 0.;
@@ -214,6 +138,7 @@ pub(super) fn advance(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use terraria_world::Tile;
 
     #[test]
     fn flat_conveyor_contacts_weigh_opposing_belts_and_skip_inactive_cells() {
@@ -282,10 +207,22 @@ mod tests {
                 })
             }
         };
-        assert_eq!(contact([47., 71.], 0, 50., &mut at(1)), None);
-        assert_eq!(contact([47., 73.], 0, 50., &mut at(1)), Some(48.));
-        assert_eq!(contact([70., 93.], 1, 88., &mut at(4)), Some(90.));
-        assert_eq!(contact([58., 93.], 1, 88., &mut at(5)), Some(90.));
+        assert_eq!(
+            contact([47., 71.], [ITEM_SIZE; 2], 0, 50., &mut at(1)),
+            None
+        );
+        assert_eq!(
+            contact([47., 73.], [ITEM_SIZE; 2], 0, 50., &mut at(1)),
+            Some(48.)
+        );
+        assert_eq!(
+            contact([70., 93.], [ITEM_SIZE; 2], 1, 88., &mut at(4)),
+            Some(90.)
+        );
+        assert_eq!(
+            contact([58., 93.], [ITEM_SIZE; 2], 1, 88., &mut at(5)),
+            Some(90.)
+        );
     }
 
     #[test]
