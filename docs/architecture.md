@@ -64,6 +64,8 @@ A defeat places Gel and any Rainbow Bricks in the existing ground item roster. D
 
 The same roster spawns Blue and Green Slimes above exposed grass during ordinary Classic daytime before Hardmode. Spawn attempts sample a bounded area around a living player and reject sites in any connected player's viewing rectangle. The roster reserves saved NPC slots, increments the generation on each natural slot reuse, and expires natural enemies after 750 ticks outside the active-player range. Natural enemies stay in memory for the session.
 
+Naturally spawned slimes wait on solid ground between two short hops and a higher hop. They start in the direction of their spawn target. A wounded slime checks for the nearest living player before each launch. The roster applies the hop through the same collision sweep as knockback and publishes the jump phase, position and velocity in NPC snapshots.
+
 The roster tracks supported projectiles by owner and local slot, with a global cap of 1,000. It checks the key against the sending connection and clears the owner’s entries on departure. The connection requests a snapshot of grappling hooks and fishing bobbers after sending terrain. On activation, the roster sends removals for entries that disappeared or changed generation since that first snapshot, then sends the current active projectiles. The same roster owner processes subsequent updates in order.
 
 A world-clock tick updates the save revision. Tile and container mutations also record a content revision, allowing saves and joins to skip the terrain and container journals when only time has advanced. A clock-only checkpoint copies the original sections and validates the new world image before publishing.

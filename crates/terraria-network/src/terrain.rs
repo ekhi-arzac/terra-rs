@@ -218,6 +218,10 @@ impl LoadedWorld {
         self.source.metadata().surface
     }
 
+    pub fn is_daytime(&self) -> bool {
+        self.edits.read().unwrap().clock.daytime
+    }
+
     pub fn can_spawn_surface_slimes(&self) -> bool {
         // These rules apply to ordinary pre-Hardmode days. Special seeds and
         // active events select their own spawn rules in the reference.

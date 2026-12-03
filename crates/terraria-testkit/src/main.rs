@@ -400,10 +400,10 @@ async fn main() -> Result<()> {
             "drop-fixture" => return drop_motion::prepare(Path::new(addr)),
             "npc-combat-fixture" => return npc_combat::prepare(Path::new(addr)),
             "surface-spawn-fixture" => return surface_spawns::prepare(Path::new(addr)),
-            "surface-spawns" => {
+            "surface-spawns" | "surface-hops" => {
                 return timeout(
                     deadline,
-                    surface_spawns::run(addr.parse()?, password.as_deref()),
+                    surface_spawns::run(addr.parse()?, password.as_deref(), cmd == "surface-hops"),
                 )
                 .await?;
             }
@@ -593,7 +593,7 @@ async fn main() -> Result<()> {
         [cmd,addr,case] if cmd == "probe" => (addr,None,Scenario::parse(case)?,None),
         [cmd,a,b,case] if cmd == "compare" => (a,Some(b),Scenario::parse(case)?,None),
         [cmd,addr,path] if cmd == "capture-world" => (addr,None,Scenario::Join,Some(Path::new(path))),
-        _ => return Err("usage: terraria-testkit angler-fixture NEW_DIR | angler ADDR | angler-saved ADDR | town-chat ADDR NPC | container-fixture NEW_DIR | containers ADDR | quick-stack-fixture NEW_DIR | quick-stack ADDR | drop-fixture NEW_DIR | drops ADDR | npc-combat-fixture NEW_DIR | npc-combat ADDR | npc-motion ADDR | npc-loot ADDR | surface-spawn-fixture NEW_DIR | surface-spawns ADDR | drops-shaped ADDR | conveyor-fixture NEW_DIR | conveyor-drops ADDR | shimmer-fixture NEW_DIR | shimmer-drops ADDR | lava-fixture NEW_DIR | lava-drops ADDR | wet-fixture NEW_DIR | wet-drops ADDR | stacking-fixture NEW_DIR | stacking ADDR | lock-fixture NEW_DIR | locks ADDR | construction-fixture NEW_DIR | construction ADDR | platforms ADDR | liquid-fixture NEW_DIR | liquids ADDR | sign-fixture NEW_DIR | signs ADDR | sign-lifecycle ADDR | clock ADDR | teams ADDR | respawn ADDR | hurt ADDR | projectiles ADDR | resources ADDR CHEST_X CHEST_Y | exploration ADDR | peers ADDR [ADDR] | probe ADDR CASE | compare REFERENCE CANDIDATE CASE | capture-world ADDR OUTPUT".into()),
+        _ => return Err("usage: terraria-testkit angler-fixture NEW_DIR | angler ADDR | angler-saved ADDR | town-chat ADDR NPC | container-fixture NEW_DIR | containers ADDR | quick-stack-fixture NEW_DIR | quick-stack ADDR | drop-fixture NEW_DIR | drops ADDR | npc-combat-fixture NEW_DIR | npc-combat ADDR | npc-motion ADDR | npc-loot ADDR | surface-spawn-fixture NEW_DIR | surface-spawns ADDR | surface-hops ADDR | drops-shaped ADDR | conveyor-fixture NEW_DIR | conveyor-drops ADDR | shimmer-fixture NEW_DIR | shimmer-drops ADDR | lava-fixture NEW_DIR | lava-drops ADDR | wet-fixture NEW_DIR | wet-drops ADDR | stacking-fixture NEW_DIR | stacking ADDR | lock-fixture NEW_DIR | locks ADDR | construction-fixture NEW_DIR | construction ADDR | platforms ADDR | liquid-fixture NEW_DIR | liquids ADDR | sign-fixture NEW_DIR | signs ADDR | sign-lifecycle ADDR | clock ADDR | teams ADDR | respawn ADDR | hurt ADDR | projectiles ADDR | resources ADDR CHEST_X CHEST_Y | exploration ADDR | peers ADDR [ADDR] | probe ADDR CASE | compare REFERENCE CANDIDATE CASE | capture-world ADDR OUTPUT".into()),
     };
     let password = env::var("TERRARIA_PROBE_PASSWORD").ok();
     let run = |address: SocketAddr| {

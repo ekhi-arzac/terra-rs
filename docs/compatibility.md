@@ -231,13 +231,15 @@ The three-client `terraria-testkit npc-motion ADDR` probe observed a nonlethal h
 
 The three-client `terraria-testkit npc-loot ADDR` probe matched the ordinary material ranges on both servers. A defeated Blue Slime dropped 1–2 Gel and a Rainbow Slime dropped 1–20 Gel and 30–60 Rainbow Bricks. A second player received the reservation, collected the bricks and deposited the same stack in a shared chest. The fresh entrant saw the deposited stack, and the Rust regression found it after shutdown and reload. The probe checks the ranges because the rolls differ between servers.
 
-Create separate copies with `terraria-testkit npc-combat-fixture NEW_DIR` and start each server using its own `npc-combat.wld`. The motion and loot probes change the fixture. The Rust simulation covers gravity, dry terrain collision and knockback for these two classic enemy types. Coin and rare drops, special-seed modifiers, banner progress, autonomous AI, swimming and attack validation remain open.
+Create separate copies with `terraria-testkit npc-combat-fixture NEW_DIR` and start each server using its own `npc-combat.wld`. The motion and loot probes change the fixture. The Rust simulation covers gravity, dry terrain collision and knockback for these two classic enemy types. Coin and rare drops, special-seed modifiers, banner progress, autonomous movement for world-loaded enemies, swimming and attack validation remain open.
 
 ## Surface enemy spawning
 
 The three-client `terraria-testkit surface-spawns ADDR` probe passed on Rust and Terraria 1.4.6.2. Two players moved to an open grass clearing and saw the same naturally spawned daytime slime outside their view. A late entrant saw the same slot and generation. One player approached the slime and both observers saw the kill and its Gel drop. The native regression covers generation changes on slot reuse, rejection of an old hit, a join in progress during slot reuse and out-of-range removal without a save edit.
 
 Run the probe on separate `surface-spawns.wld` copies created by `terraria-testkit surface-spawn-fixture NEW_DIR`. The comparison checks the spawn band, species, life and shared state. Exact spawn timing and species distributions, indoor and wet environments, other biomes, night, events, and Hardmode spawns remain open.
+
+On the same fixture, `terraria-testkit surface-hops ADDR` verified a daytime slime hopping toward its original target, appearing in motion to a late entrant, then changing direction toward a nearer player after taking a hit. Both servers also passed the shared fight and loot checks. The native regression checks the two short hops, the higher third hop, and the change of target. The probe covers dry, open terrain. Contact damage, liquid behavior and precise trajectories over complex terrain remain open.
 
 ## Client projectile messages
 

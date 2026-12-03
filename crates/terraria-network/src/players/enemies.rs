@@ -1,4 +1,5 @@
 //! Shared combat and movement for supported Classic enemies.
+mod hopping;
 mod spawning;
 use super::{Player, Roster};
 use crate::collision::{SampleTile, TILE_SIZE, contact};
@@ -21,7 +22,7 @@ pub(super) struct Enemy {
 
 enum Origin {
     Saved,
-    Natural { time_left: u16 },
+    Natural { time_left: u16, hops: hopping::Hops },
 }
 
 struct Stats {
@@ -118,7 +119,11 @@ impl Enemy {
 
     fn snapshot(&self) -> NpcSync {
         let life = Self::encode_life(self.life, self.stats.maximum);
-        NpcSync { life, ..self.sync }
+        let mut sync = NpcSync { life, ..self.sync };
+        if let Origin::Natural { hops, .. } = &self.origin {
+            hops.snapshot(&mut sync);
+        }
+        sync
     }
 
     fn encode_life(life: i32, maximum: i32) -> NpcLife {
@@ -202,11 +207,31 @@ impl Enemy {
     fn advance(
         &mut self,
         revision: u64,
-        world_size: [i16; 2],
-        surface: f64,
+        world: &LoadedWorld,
+        daytime: bool,
+        players: &[(u8, [f32; 2])],
         tile_at: &mut SampleTile<'_>,
     ) -> bool {
-        if self.resting_revision == Some(revision) {
+        let world_size = world.data.size;
+        let surface = world.surface();
+        let still_supported = self.resting_revision == Some(revision);
+        let mut jumped = false;
+        if let Origin::Natural { hops, .. } = &mut self.origin {
+            let position = self.sync.position;
+            let grounded = still_supported
+                || (self.sync.velocity[1] == 0.
+                    && contact(position, self.stats.size, 1, position[1] + 0.5, tile_at).is_some());
+            let aggressive = self.life < self.stats.maximum
+                || !daytime
+                || f64::from(position[1]) > surface * f64::from(TILE_SIZE);
+            let nearest = if aggressive && grounded {
+                nearest_player(players, position, self.stats.size)
+            } else {
+                None
+            };
+            jumped = hops.tick(&mut self.sync, grounded, aggressive, nearest);
+        }
+        if still_supported && !jumped {
             return false;
         }
         let world_width = f32::from(world_size[0]) / 4200.;
@@ -215,6 +240,7 @@ impl Enemy {
         let previous_position = self.sync.position;
         let previous_velocity = self.sync.velocity;
         self.sync.velocity[1] = (self.sync.velocity[1] + gravity).min(10.);
+        let mut grounded = false;
         for (axis, tiles) in world_size.into_iter().enumerate() {
             let limit = (f32::from(tiles) * TILE_SIZE - self.stats.size[axis]).max(0.);
             let desired = self.sync.position[axis] + self.sync.velocity[axis];
@@ -222,10 +248,11 @@ impl Enemy {
             let hit = contact(self.sync.position, self.stats.size, axis, target, tile_at);
             self.sync.position[axis] = hit.unwrap_or(target);
             if hit.is_some() || desired != target {
+                grounded |= axis == 1 && self.sync.velocity[1] > 0.;
                 self.sync.velocity[axis] = 0.;
             }
         }
-        if previous_velocity[1] >= 0. && self.sync.velocity[1] == 0. {
+        if grounded {
             let vx = &mut self.sync.velocity[0];
             *vx *= 0.8;
             if vx.abs() < 0.1 {
@@ -233,18 +260,33 @@ impl Enemy {
             }
         }
         let stopped = self.sync.velocity == [0.; 2];
-        if stopped {
-            self.resting_revision = Some(revision);
-        }
+        self.resting_revision = (grounded && stopped).then_some(revision);
         let changed =
             self.sync.position != previous_position || self.sync.velocity != previous_velocity;
         self.ticks_until_sync = self.ticks_until_sync.saturating_sub(1);
-        if changed && (stopped || self.ticks_until_sync == 0) {
+        if jumped || (changed && (stopped || self.ticks_until_sync == 0)) {
             self.ticks_until_sync = 8;
             return true;
         }
         false
     }
+}
+
+fn nearest_player(
+    players: &[(u8, [f32; 2])],
+    position: [f32; 2],
+    size: [f32; 2],
+) -> Option<(u8, bool)> {
+    let mid = [position[0] + size[0] / 2., position[1] + size[1] / 2.];
+    players
+        .iter()
+        .copied()
+        .filter(|&(_, center)| spawning::nearby(center, mid))
+        .min_by(|&(_, a), &(_, b)| {
+            let distance = |p: [f32; 2]| (p[0] - mid[0]).abs() + (p[1] - mid[1]).abs();
+            distance(a).total_cmp(&distance(b))
+        })
+        .map(|(player, center)| (player, center[0] >= mid[0]))
 }
 
 impl Player {
@@ -327,6 +369,7 @@ impl Roster {
             };
             let origin = Origin::Natural {
                 time_left: spawning::DESPAWN_TICKS,
+                hops: hopping::Hops::default(),
             };
             let [width, height] = stats.size;
             let [x, y] = [x, y].map(|n| f32::from(n) * TILE_SIZE);
@@ -363,18 +406,19 @@ impl Roster {
         let mut expired = Vec::new();
         let players: Vec<_> = self
             .peers
-            .values()
-            .filter(|peer| peer.out.is_some() && !peer.dead)
-            .map(|peer| peer.center_for_npcs(world))
+            .iter()
+            .filter(|(_, peer)| peer.out.is_some() && !peer.dead)
+            .map(|(&slot, peer)| (slot, peer.center_for_npcs(world)))
             .collect();
+        let daytime = world.is_daytime();
         world.with_tile_cache(|revision, tile_at| {
             for enemy in self.enemies.values_mut() {
                 let before = enemy.sync.position;
-                if let Origin::Natural { time_left } = &mut enemy.origin {
+                if let Origin::Natural { time_left, .. } = &mut enemy.origin {
                     if players
                         .iter()
                         .copied()
-                        .any(|center| spawning::nearby(center, before))
+                        .any(|(_, center)| spawning::nearby(center, before))
                     {
                         *time_left = spawning::DESPAWN_TICKS;
                     } else {
@@ -387,7 +431,7 @@ impl Roster {
                         continue;
                     }
                 }
-                if enemy.advance(revision, world.data.size, world.surface(), tile_at) {
+                if enemy.advance(revision, world, daytime, &players, tile_at) {
                     batch.extend_from_slice(&Packet::NpcSync(enemy.snapshot()).encode()?);
                 }
                 if enemy.sync.position != before && matches!(enemy.origin, Origin::Saved) {
@@ -476,6 +520,58 @@ mod tests {
     use terraria_protocol::{Frame, Movement};
     use terraria_world::{Tile, World};
     use tokio::sync::mpsc;
+
+    #[test]
+    fn a_surface_slime_uses_two_small_hops_then_a_higher_hop_and_retargets_after_damage() {
+        let fixture =
+            World::parse(include_bytes!("../../../../docs/fixtures/entry-326.wld").to_vec())
+                .unwrap();
+        let world = LoadedWorld::new(fixture).unwrap();
+        let stats = Enemy::stats(1).unwrap();
+        let origin = Origin::Natural {
+            time_left: spawning::DESPAWN_TICKS,
+            hops: hopping::Hops::default(),
+        };
+        let floor_y = 234. * TILE_SIZE - stats.size[1];
+        let mut enemy = Enemy::new(4, 1, [3008., floor_y], stats, origin);
+        enemy.sync.target = 0;
+        enemy.sync.right = true;
+        let mut sample_floor = |[_, y]: [i16; 2]| {
+            Some(Tile {
+                block: (y == 234).then_some(2),
+                ..Default::default()
+            })
+        };
+        let mut launches = Vec::new();
+        for tick in 1..=450 {
+            let before = enemy.sync.velocity[1];
+            let synced = enemy.advance(0, &world, true, &[], &mut sample_floor);
+            if before == 0. && enemy.sync.velocity[1] < 0. {
+                assert!(synced);
+                launches.push((tick, enemy.sync.velocity[1]));
+            }
+        }
+        assert_eq!(launches.len(), 3);
+        assert_eq!(launches[0].0, 100);
+        assert_eq!(launches[0].1, launches[1].1);
+        assert!(launches[2].1 < launches[1].1 - 1.5);
+
+        enemy.apply_hit(NpcStrike {
+            slot: 4,
+            generation: 0,
+            damage: 2,
+            knockback: 0.,
+            direction: -1,
+            critical: false,
+        });
+        let x = enemy.sync.position[0];
+        let players = [(0, [x + 320., floor_y]), (1, [x - 128., floor_y])];
+        let retargeted = (0..180).any(|_| {
+            enemy.advance(0, &world, true, &players, &mut sample_floor);
+            enemy.sync.velocity[1] < 0. && enemy.sync.velocity[0] < -1. && enemy.sync.target == 1
+        });
+        assert!(retargeted);
+    }
 
     fn next_spawn(roster: &mut Roster, world: &LoadedWorld) -> Result<NpcSync, Error> {
         for _ in 0..10_000 {

@@ -73,7 +73,29 @@ fn is_day_slime(npc: NpcSync) -> bool {
         && (f32::from(FLOOR) * 16. - 60. ..=f32::from(FLOOR) * 16.).contains(&npc.position[1])
 }
 
-pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<()> {
+fn same_npc(a: NpcSync, b: NpcSync) -> bool {
+    (a.slot, a.generation, a.kind) == (b.slot, b.generation, b.kind)
+}
+
+async fn observe_hop(
+    socket: &mut TcpStream,
+    spawn: NpcSync,
+    direction: f32,
+    health: NpcLife,
+) -> Result<NpcSync> {
+    loop {
+        if let Packet::NpcSync(npc) = next(socket, 23).await?
+            && same_npc(npc, spawn)
+            && npc.life == health
+            && npc.velocity[0] * direction > 1.
+            && npc.velocity[1] < -1.
+        {
+            return Ok(npc);
+        }
+    }
+}
+
+pub(super) async fn run(addr: SocketAddr, password: Option<&str>, watch_hops: bool) -> Result<()> {
     let (mut hitter, first) = join(addr, password, &mut Vec::new()).await?;
     let (mut observer, second) = join(addr, password, &mut Vec::new()).await?;
     write_packet(&mut hitter, &at_clearing(first)).await?;
@@ -87,10 +109,7 @@ pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<()> 
             break npc;
         }
     };
-    let same = |other: NpcSync| {
-        (other.slot, other.generation, other.kind)
-            == (spawned.slot, spawned.generation, spawned.kind)
-    };
+    let same = |other: NpcSync| same_npc(spawned, other);
     loop {
         if let Packet::NpcSync(npc) = next(&mut hitter, 23).await?
             && same(npc)
@@ -99,18 +118,56 @@ pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<()> 
         }
     }
 
+    let latest = if watch_hops {
+        let toward_clearing = (f32::from(CENTER) * 16. - spawned.position[0]).signum();
+        let hopping = observe_hop(&mut observer, spawned, toward_clearing, NpcLife::Full).await?;
+        observe_hop(&mut hitter, spawned, toward_clearing, NpcLife::Full).await?;
+        hopping
+    } else {
+        spawned
+    };
     let mut capture = Vec::new();
     let (mut late, _) = join(addr, password, &mut capture).await?;
-    if !capture
-        .iter()
-        .any(|packet| matches!(packet, Packet::NpcSync(npc) if same(*npc)))
-    {
+    if !capture.iter().any(|packet| {
+        matches!(packet, Packet::NpcSync(npc) if same(*npc)
+            && (!watch_hops || npc.position != spawned.position || npc.velocity != [0.; 2]))
+    }) {
         return Err(format!("late entrant missed the spawned slime {spawned:?}").into());
     }
-    let approach = movement(
-        first,
-        [spawned.position[0] - 30., spawned.position[1] - 16.],
-    );
+    let mut latest = latest;
+    if watch_hops {
+        let away = (latest.position[0] - f32::from(CENTER) * 16.).signum();
+        let move_behind = movement(
+            first,
+            [
+                latest.position[0] + away * 88.,
+                f32::from(FLOOR) * 16. - 42.,
+            ],
+        );
+        write_packet(&mut hitter, &move_behind).await?;
+        observe(&mut late, &move_behind).await?;
+        let tap = NpcStrike {
+            slot: spawned.slot,
+            generation: spawned.generation,
+            damage: 2,
+            knockback: 0.,
+            direction: -(away as i8),
+            critical: false,
+        };
+        write_packet(&mut hitter, &Packet::NpcStrike(tap)).await?;
+        observe(&mut hitter, &Packet::NpcDamageAck).await?;
+        let health = if spawned.kind == 1 {
+            NpcLife::Byte(24)
+        } else {
+            NpcLife::Byte(12)
+        };
+        latest = observe_hop(&mut observer, spawned, away, health).await?;
+        observe_hop(&mut late, spawned, away, health).await?;
+        println!(
+            "Verified the slime hopped toward its original target, then turned toward the nearer attacker."
+        );
+    }
+    let approach = movement(first, [latest.position[0] - 30., latest.position[1] - 16.]);
     write_packet(&mut hitter, &approach).await?;
     observe(&mut late, &approach).await?;
     let hit = NpcStrike {
