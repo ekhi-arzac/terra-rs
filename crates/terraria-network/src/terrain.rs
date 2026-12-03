@@ -218,6 +218,25 @@ impl LoadedWorld {
         self.source.metadata().surface
     }
 
+    pub fn can_spawn_surface_slimes(&self) -> bool {
+        // These rules apply to ordinary pre-Hardmode days. Special seeds and
+        // active events select their own spawn rules in the reference.
+        let flags = self.data.progression;
+        if self.data.game_mode != 0
+            || self.data.invasion != 0
+            || self.data.rain > 0.
+            || flags[0] & 16 != 0
+            || flags[2] & 4 != 0
+            || flags[6] & 0x90 != 0
+            || flags[7] & 0x1b != 0
+            || flags[9] & 0xda != 0
+        {
+            return false;
+        }
+        let clock = self.edits.read().unwrap().clock;
+        clock.daytime && !clock.eclipse && !clock.blood_moon
+    }
+
     pub fn saved_npc_killed(&self, slot: u8) {
         self.update_saved_npcs(&[(slot, None)]);
     }

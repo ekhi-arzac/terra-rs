@@ -1,10 +1,13 @@
-//! Shared combat and movement for world-loaded enemies with verified classic stats.
-use super::Roster;
+//! Shared combat and movement for supported Classic enemies.
+mod spawning;
+use super::{Player, Roster};
 use crate::collision::{SampleTile, TILE_SIZE, contact};
 use crate::terrain::LoadedWorld;
 use bytes::BytesMut;
 use std::collections::BTreeMap;
-use terraria_protocol::{DroppedItem, Error, NEW_ITEM, NpcLife, NpcStrike, NpcSync, Packet};
+use terraria_protocol::{
+    DroppedItem, Error, MAX_NPCS, NEW_ITEM, NpcLife, NpcStrike, NpcSync, Packet,
+};
 use terraria_world::WorldRandom;
 
 pub(super) struct Enemy {
@@ -13,6 +16,12 @@ pub(super) struct Enemy {
     life: i32,
     resting_revision: Option<u64>,
     ticks_until_sync: u8,
+    origin: Origin,
+}
+
+enum Origin {
+    Saved,
+    Natural { time_left: u16 },
 }
 
 struct Stats {
@@ -31,6 +40,12 @@ impl Enemy {
                 defense: 2,
                 knockback: 1.,
             },
+            -3 => Stats {
+                size: [21., 16.],
+                maximum: 14,
+                defense: 0,
+                knockback: 1.2,
+            },
             244 => Stats {
                 size: [60., 42.],
                 maximum: 400,
@@ -39,6 +54,35 @@ impl Enemy {
             },
             _ => return None,
         })
+    }
+
+    fn new(slot: u8, kind: i16, position: [f32; 2], stats: Stats, origin: Origin) -> Self {
+        Self {
+            sync: NpcSync {
+                slot,
+                generation: 0,
+                position,
+                velocity: [0.; 2],
+                target: 255,
+                right: false,
+                down: true,
+                sprite_right: false,
+                ai: [None; 4],
+                kind,
+                scaled_players: None,
+                statue: false,
+                difficulty: None,
+                spawning: false,
+                shimmer: false,
+                life: NpcLife::Full,
+                release_owner: None,
+            },
+            life: stats.maximum,
+            stats,
+            resting_revision: None,
+            ticks_until_sync: 0,
+            origin,
+        }
     }
 
     pub(super) fn load(world: &LoadedWorld) -> BTreeMap<u8, Self> {
@@ -60,31 +104,13 @@ impl Enemy {
                 }) {
                     return None;
                 }
-                let npc = Self {
-                    sync: NpcSync {
-                        slot: slot as u8,
-                        generation: 0,
-                        position: saved.position,
-                        velocity: [0.; 2],
-                        target: 255,
-                        right: false,
-                        down: true,
-                        sprite_right: false,
-                        ai: [None; 4],
-                        kind: saved.kind as i16,
-                        scaled_players: None,
-                        statue: false,
-                        difficulty: None,
-                        spawning: false,
-                        shimmer: false,
-                        life: NpcLife::Full,
-                        release_owner: None,
-                    },
-                    life: stats.maximum,
+                let npc = Self::new(
+                    slot as u8,
+                    saved.kind as i16,
+                    saved.position,
                     stats,
-                    resting_revision: None,
-                    ticks_until_sync: 0,
-                };
+                    Origin::Saved,
+                );
                 Some((npc.sync.slot, npc))
             })
             .collect()
@@ -120,7 +146,7 @@ impl Enemy {
 
     fn loot(&self, random: &mut WorldRandom) -> Vec<DroppedItem> {
         let rules: &[(i16, i16, i16)] = match self.sync.kind {
-            1 => &[(23, 1, 2)],
+            -3 | 1 => &[(23, 1, 2)],
             244 => &[(23, 1, 20), (662, 30, 60)],
             _ => return Vec::new(),
         };
@@ -221,22 +247,158 @@ impl Enemy {
     }
 }
 
+impl Player {
+    fn center_for_npcs(&self, world: &LoadedWorld) -> [f32; 2] {
+        self.movement.map_or_else(
+            || {
+                let spawn = self
+                    .character
+                    .spawn
+                    .map(|spawn| spawn.point)
+                    .filter(|&[x, y]| {
+                        (0..world.data.size[0]).contains(&x) && (0..world.data.size[1]).contains(&y)
+                    })
+                    .unwrap_or(world.data.spawn);
+                [
+                    f32::from(spawn[0]) * TILE_SIZE + 8.,
+                    f32::from(spawn[1]) * TILE_SIZE - 21.,
+                ]
+            },
+            |m| [m.position[0] + 10., m.position[1] + 21.],
+        )
+    }
+}
+
 impl Roster {
+    pub(super) fn spawn_surface_enemy(&mut self, world: &LoadedWorld) -> Result<(), Error> {
+        if !world.can_spawn_surface_slimes() {
+            return Ok(());
+        }
+        let Some(slot) = (world.saved_npcs().len() as u8..MAX_NPCS)
+            .find(|slot| !self.enemies.contains_key(slot))
+        else {
+            return Ok(());
+        };
+        for (&player, peer) in &self.peers {
+            if peer.out.is_none()
+                || peer.dead
+                || peer.zones.is_some_and(|(_, town_npcs)| town_npcs >= 3)
+                || self.spawn_random.next_below(600) != 0
+            {
+                continue;
+            }
+            let center = peer.center_for_npcs(world);
+            if (0..2).any(|axis| {
+                !(0. ..f32::from(world.data.size[axis]) * TILE_SIZE).contains(&center[axis])
+            }) {
+                continue;
+            }
+            if self
+                .enemies
+                .values()
+                .filter(|e| spawning::nearby(center, e.sync.position))
+                .count()
+                >= spawning::NEARBY_LIMIT
+            {
+                continue;
+            }
+            let viewers: Vec<_> = self
+                .peers
+                .values()
+                .filter(|p| p.out.is_some())
+                .map(|p| p.center_for_npcs(world))
+                .collect();
+            let Some([x, y]) =
+                spawning::pick_ground(world, center, &viewers, &mut self.spawn_random)
+            else {
+                continue;
+            };
+            if !peer.sections.contains(&LoadedWorld::section_at([x, y])) {
+                continue;
+            }
+            let kind =
+                if self.spawn_random.next_below(3) == 0 || x.abs_diff(world.data.spawn[0]) < 200 {
+                    -3
+                } else {
+                    1
+                };
+            let Some(stats) = Enemy::stats(i32::from(kind)) else {
+                continue;
+            };
+            let origin = Origin::Natural {
+                time_left: spawning::DESPAWN_TICKS,
+            };
+            let [width, height] = stats.size;
+            let [x, y] = [x, y].map(|n| f32::from(n) * TILE_SIZE);
+            let mut enemy = Enemy::new(
+                slot,
+                kind,
+                [x + 8. - (width / 2.).floor(), y - height],
+                stats,
+                origin,
+            );
+            let generation = &mut self.npc_generations[usize::from(slot)];
+            *generation = generation.wrapping_add(1);
+            enemy.sync.generation = *generation;
+            enemy.sync.target = u16::from(player);
+            enemy.sync.right = center[0] > x;
+            let spawn = Packet::NpcSync(NpcSync {
+                spawning: true,
+                ..enemy.snapshot()
+            })
+            .encode()?;
+            self.enemies.insert(slot, enemy);
+            self.send(None, spawn);
+            return Ok(());
+        }
+        Ok(())
+    }
+
     pub(super) fn advance_enemies(&mut self, world: &LoadedWorld) -> Result<(), Error> {
+        if self.enemies.is_empty() {
+            return Ok(());
+        }
         let mut batch = BytesMut::new();
         let mut positions = Vec::new();
+        let mut expired = Vec::new();
+        let players: Vec<_> = self
+            .peers
+            .values()
+            .filter(|peer| peer.out.is_some() && !peer.dead)
+            .map(|peer| peer.center_for_npcs(world))
+            .collect();
         world.with_tile_cache(|revision, tile_at| {
             for enemy in self.enemies.values_mut() {
                 let before = enemy.sync.position;
+                if let Origin::Natural { time_left } = &mut enemy.origin {
+                    if players
+                        .iter()
+                        .copied()
+                        .any(|center| spawning::nearby(center, before))
+                    {
+                        *time_left = spawning::DESPAWN_TICKS;
+                    } else {
+                        *time_left = time_left.saturating_sub(1);
+                    }
+                    if *time_left == 0 {
+                        enemy.life = 0;
+                        expired.push(enemy.sync.slot);
+                        batch.extend_from_slice(&Packet::NpcSync(enemy.snapshot()).encode()?);
+                        continue;
+                    }
+                }
                 if enemy.advance(revision, world.data.size, world.surface(), tile_at) {
                     batch.extend_from_slice(&Packet::NpcSync(enemy.snapshot()).encode()?);
                 }
-                if enemy.sync.position != before {
+                if enemy.sync.position != before && matches!(enemy.origin, Origin::Saved) {
                     positions.push((enemy.sync.slot, Some(enemy.sync.position)));
                 }
             }
             Ok::<_, Error>(())
         })?;
+        for slot in expired {
+            self.enemies.remove(&slot);
+        }
         world.update_saved_npcs(&positions);
         if !batch.is_empty() {
             self.send(None, batch.freeze());
@@ -259,9 +421,10 @@ impl Roster {
         enemy.apply_hit(strike);
         let state = enemy.snapshot();
         if enemy.life == 0 {
+            let saved = matches!(enemy.origin, Origin::Saved);
             let loot = enemy.loot(&mut self.loot_random);
             self.enemies.remove(&strike.slot);
-            if let Some(world) = &self.world {
+            if saved && let Some(world) = &self.world {
                 world.saved_npc_killed(strike.slot);
             }
             for drop in loot {
@@ -282,7 +445,11 @@ impl Roster {
         early: &[NpcSync],
         bytes: &mut BytesMut,
     ) -> Result<(), Error> {
-        for &npc in early.iter().filter(|n| !self.enemies.contains_key(&n.slot)) {
+        for &npc in early.iter().filter(|n| {
+            self.enemies
+                .get(&n.slot)
+                .is_none_or(|enemy| enemy.sync.generation != n.generation)
+        }) {
             let Some(stats) = Enemy::stats(i32::from(npc.kind)) else {
                 continue;
             };
@@ -298,5 +465,111 @@ impl Roster {
             bytes.extend_from_slice(&Packet::NpcSync(npc.snapshot()).encode()?);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::players::{Event, WorldEntry};
+    use std::{collections::BTreeSet, sync::Arc};
+    use terraria_protocol::{Frame, Movement};
+    use terraria_world::{Tile, World};
+    use tokio::sync::mpsc;
+
+    fn next_spawn(roster: &mut Roster, world: &LoadedWorld) -> Result<NpcSync, Error> {
+        for _ in 0..10_000 {
+            roster.spawn_surface_enemy(world)?;
+            if let Some(enemy) = roster.enemies.values().next() {
+                return Ok(enemy.snapshot());
+            }
+        }
+        Err(Error::Invalid("surface fixture failed to spawn an enemy"))
+    }
+
+    #[test]
+    fn natural_enemies_reuse_slots_safely_and_expire_without_a_world_edit() {
+        let world =
+            World::parse(include_bytes!("../../../../docs/fixtures/entry-326.wld").to_vec())
+                .unwrap();
+        let floor = Tile {
+            block: Some(2),
+            ..Tile::default()
+        };
+        let ground = (1788..=1972).map(|x| ([x, 234], floor)).collect();
+        let world = world.with_edits(&ground, &BTreeMap::new()).unwrap();
+        let world = Arc::new(LoadedWorld::new(world).unwrap());
+        let mut roster = Roster::new(Some(world.clone()), Default::default());
+        let (out, _receiver) = mpsc::channel(32);
+        roster
+            .handle(Event::Join {
+                slot: 0,
+                character: Box::default(),
+                entry: WorldEntry {
+                    sections: BTreeSet::from([[8, 1], [9, 1]]),
+                    ..Default::default()
+                },
+                out,
+            })
+            .unwrap();
+        let movement = Movement {
+            player: 0,
+            flags: [0; 4],
+            selected: 0,
+            position: [1880. * 16. - 2., 234. * 16. - 42.],
+            velocity: None,
+            mount: None,
+            return_points: None,
+            camera: None,
+        };
+        roster.peers.get_mut(&0).unwrap().movement = Some(movement);
+
+        let first = next_spawn(&mut roster, &world).unwrap();
+        let hit = NpcStrike {
+            slot: first.slot,
+            generation: first.generation,
+            damage: 45,
+            knockback: 0.,
+            direction: 1,
+            critical: false,
+        };
+        roster.strike_npc(0, hit).unwrap();
+        assert!(roster.enemies.is_empty());
+        let second = next_spawn(&mut roster, &world).unwrap();
+        assert_eq!(first.slot, second.slot);
+        assert_eq!(first.generation.wrapping_add(1), second.generation);
+        roster.strike_npc(0, hit).unwrap();
+        assert_eq!(roster.entry_enemies(), [second]);
+
+        let mut catch_up = BytesMut::new();
+        roster.enemy_snapshot(&[first], &mut catch_up).unwrap();
+        let read =
+            |bytes: &mut BytesMut| Packet::decode(&Frame::split(bytes).unwrap().unwrap()).unwrap();
+        assert_eq!(
+            read(&mut catch_up),
+            Packet::NpcSync(NpcSync {
+                life: NpcLife::Byte(0),
+                ..first
+            })
+        );
+        assert_eq!(read(&mut catch_up), Packet::NpcSync(second));
+        assert!(catch_up.is_empty());
+
+        roster.peers.get_mut(&0).unwrap().movement = Some(Movement {
+            position: [16_000., 2000.],
+            ..movement
+        });
+        for _ in 1..spawning::DESPAWN_TICKS {
+            roster.advance_enemies(&world).unwrap();
+        }
+        assert!(!roster.enemies.is_empty());
+        roster.advance_enemies(&world).unwrap();
+        assert!(roster.enemies.is_empty());
+        let temp = tempfile::tempdir().unwrap();
+        assert!(
+            !world
+                .save_changes(&temp.path().join("no-edit.wld"), &mut Default::default())
+                .unwrap()
+        );
     }
 }

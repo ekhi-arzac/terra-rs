@@ -62,6 +62,8 @@ The roster owns mutable health and motion for supported enemies loaded from the 
 
 A defeat places Gel and any Rainbow Bricks in the existing ground item roster. Drops start near the center of the defeated enemy and use the same motion and nearest-player pickup rules as other drops. Loot quantity and starting velocity use the world ID to seed the session's random generator. A player can persist material by depositing it in a chest.
 
+The same roster spawns Blue and Green Slimes above exposed grass during ordinary Classic daytime before Hardmode. Spawn attempts sample a bounded area around a living player and reject sites in any connected player's viewing rectangle. The roster reserves saved NPC slots, increments the generation on each natural slot reuse, and expires natural enemies after 750 ticks outside the active-player range. Natural enemies stay in memory for the session.
+
 The roster tracks supported projectiles by owner and local slot, with a global cap of 1,000. It checks the key against the sending connection and clears the owner’s entries on departure. The connection requests a snapshot of grappling hooks and fishing bobbers after sending terrain. On activation, the roster sends removals for entries that disappeared or changed generation since that first snapshot, then sends the current active projectiles. The same roster owner processes subsequent updates in order.
 
 A world-clock tick updates the save revision. Tile and container mutations also record a content revision, allowing saves and joins to skip the terrain and container journals when only time has advanced. A clock-only checkpoint copies the original sections and validates the new world image before publishing.

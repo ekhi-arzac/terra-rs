@@ -25,7 +25,8 @@ use std::{
     time::Duration,
 };
 use terraria_protocol::{
-    Equipment, Error as ProtocolError, Movement, NetworkText, NpcSync, Packet, ProjectileSync,
+    Equipment, Error as ProtocolError, MAX_NPCS, Movement, NetworkText, NpcSync, Packet,
+    ProjectileSync,
 };
 use tokio::{
     io::AsyncWriteExt,
@@ -178,6 +179,8 @@ pub(super) struct Roster {
     projectiles: BTreeMap<(u8, u16), ProjectileSync>,
     enemies: BTreeMap<u8, enemies::Enemy>,
     loot_random: terraria_world::WorldRandom,
+    spawn_random: terraria_world::WorldRandom,
+    npc_generations: [u8; MAX_NPCS as usize],
     world: Option<std::sync::Arc<LoadedWorld>>,
     player_count: std::sync::Arc<std::sync::atomic::AtomicU8>,
 }
@@ -190,12 +193,17 @@ impl Roster {
             .as_deref()
             .map_or_else(BTreeMap::new, enemies::Enemy::load);
         let loot_random = terraria_world::WorldRandom::new(world.as_ref().map_or(0, |w| w.data.id));
+        let spawn_random = terraria_world::WorldRandom::new(
+            world.as_ref().map_or(1, |w| w.data.id.wrapping_add(1)),
+        );
         Self {
             peers: BTreeMap::new(),
             drops: Drops::default(),
             projectiles: BTreeMap::new(),
             enemies,
             loot_random,
+            spawn_random,
+            npc_generations: [0; MAX_NPCS as usize],
             world,
             player_count,
         }
@@ -586,9 +594,8 @@ impl Roster {
                 *cooldown = cooldown.saturating_sub(1);
             }
         }
-        if !self.enemies.is_empty()
-            && let Some(world) = self.world.clone()
-        {
+        if let Some(world) = self.world.clone() {
+            self.spawn_surface_enemy(&world)?;
             self.advance_enemies(&world)?;
         }
         if !self.drops.is_empty()

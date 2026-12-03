@@ -142,6 +142,8 @@ Create isolated worlds with `terraria-testkit stacking-fixture NEW_DIR` and use 
 
 The installed Steam 1.4.6 build uses `Terraria329`. Its dedicated server sends ServerInfo (163) on connection, and the client uploads PlayerPlatformInfo (164) after slot assignment. Headless tests reached spawn on both servers, checked rejection of the old greeting, and repeated the two-player resource scenario using copies of a world saved by 1.4.6. The Rust listener also loads existing release-326 worlds. The release-329 world header carries its no-spiders setting in bit 5 of the final WorldData progression byte. Platform identities and other crossplay transports remain outside this direct-IP update.
 
+The Steam 1.4.6.2 update retains the `Terraria329` greeting and world version 329. The installed server and Rust passed admission, old-version rejection, world entry and the surface spawn probe. Rust made a byte-identical copy of a world saved by 1.4.6.2 and accepted a headless client on the copy.
+
 ## Tree harvesting
 
 Ordinary and biome trunks, palms, ash and vanity trees support cuts. The server removes the detached trunk, roots and branches, publishes the resulting tile state to the cutter and observing players subscribed to the affected sections, and reserves the resulting wood for the player who made the cut. The current yield is one wood per removed tile. It omits random bonus drops, acorns, shaking and gem-tree harvests. The loopback regression cuts a jungle tree above its stump, checks the tile removals and wood on both sockets, replays the cut, reconnects a player and reloads the saved file. A separate probe harvested the same naturally generated forest tree on disposable copies of tesst. Both servers sent wood to the cutter and the observer. In that probe, Rust generated one stack of eight wood and recorded eight removed tiles. The official server generated eight stacks with variable quantities. The regression also covers grass trimming, redundant hits and one-tile corrections.
@@ -229,7 +231,13 @@ The three-client `terraria-testkit npc-motion ADDR` probe observed a nonlethal h
 
 The three-client `terraria-testkit npc-loot ADDR` probe matched the ordinary material ranges on both servers. A defeated Blue Slime dropped 1–2 Gel and a Rainbow Slime dropped 1–20 Gel and 30–60 Rainbow Bricks. A second player received the reservation, collected the bricks and deposited the same stack in a shared chest. The fresh entrant saw the deposited stack, and the Rust regression found it after shutdown and reload. The probe checks the ranges because the rolls differ between servers.
 
-Create separate copies with `terraria-testkit npc-combat-fixture NEW_DIR` and start each server using its own `npc-combat.wld`. The motion and loot probes change the fixture. The Rust simulation covers gravity, dry terrain collision and knockback for these two classic enemy types. Coin and rare drops, special-seed modifiers, banner progress, natural spawning, autonomous AI, swimming and attack validation remain open.
+Create separate copies with `terraria-testkit npc-combat-fixture NEW_DIR` and start each server using its own `npc-combat.wld`. The motion and loot probes change the fixture. The Rust simulation covers gravity, dry terrain collision and knockback for these two classic enemy types. Coin and rare drops, special-seed modifiers, banner progress, autonomous AI, swimming and attack validation remain open.
+
+## Surface enemy spawning
+
+The three-client `terraria-testkit surface-spawns ADDR` probe passed on Rust and Terraria 1.4.6.2. Two players moved to an open grass clearing and saw the same naturally spawned daytime slime outside their view. A late entrant saw the same slot and generation. One player approached the slime and both observers saw the kill and its Gel drop. The native regression covers generation changes on slot reuse, rejection of an old hit, a join in progress during slot reuse and out-of-range removal without a save edit.
+
+Run the probe on separate `surface-spawns.wld` copies created by `terraria-testkit surface-spawn-fixture NEW_DIR`. The comparison checks the spawn band, species, life and shared state. Exact spawn timing and species distributions, indoor and wet environments, other biomes, night, events, and Hardmode spawns remain open.
 
 ## Client projectile messages
 
