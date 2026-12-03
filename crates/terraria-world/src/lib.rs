@@ -8,7 +8,7 @@ pub use npcs::{Npc, TownNpc};
 mod join;
 pub use join::{AnglerState, JoinState};
 mod saving;
-pub use saving::ChestStack;
+pub use saving::{ChestStack, SavedWorldChanges};
 mod sections;
 use terraria_binary::tiles;
 pub use terraria_binary::tiles::{Liquid, Tile};

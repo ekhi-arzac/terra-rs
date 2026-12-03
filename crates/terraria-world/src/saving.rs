@@ -16,10 +16,11 @@ pub struct ChestStack {
 }
 
 #[derive(Default)]
-struct StateChanges<'a> {
-    clock: Option<WorldClock>,
-    angler: Option<&'a AnglerState>,
-    non_town_npcs: Option<&'a [Npc]>,
+pub struct SavedWorldChanges<'a> {
+    pub clock: Option<WorldClock>,
+    pub angler: Option<&'a AnglerState>,
+    pub non_town_npcs: Option<&'a [Npc]>,
+    pub banners: Option<&'a terraria_protocol::BannerState>,
 }
 
 impl World {
@@ -44,7 +45,7 @@ impl World {
             names,
             &BTreeMap::new(),
             &BTreeMap::new(),
-            StateChanges::default(),
+            SavedWorldChanges::default(),
         )
     }
 
@@ -60,7 +61,7 @@ impl World {
             &BTreeMap::new(),
             containers,
             &BTreeMap::new(),
-            StateChanges::default(),
+            SavedWorldChanges::default(),
         )
     }
 
@@ -106,17 +107,24 @@ impl World {
         clock: WorldClock,
         angler: Option<&AnglerState>,
     ) -> Result<World, Error> {
-        self.checkpoint_with_npcs(blocks, containers, signs, clock, angler, None)
+        self.checkpoint_with_world_changes(
+            blocks,
+            containers,
+            signs,
+            SavedWorldChanges {
+                clock: Some(clock),
+                angler,
+                ..Default::default()
+            },
+        )
     }
 
-    pub fn checkpoint_with_npcs(
+    pub fn checkpoint_with_world_changes(
         &self,
         blocks: &BTreeMap<[i16; 2], Tile>,
         containers: &BTreeMap<(i32, i32), Option<Chest>>,
         signs: &BTreeMap<(i32, i32), Option<Sign>>,
-        clock: WorldClock,
-        angler: Option<&AnglerState>,
-        non_town_npcs: Option<&[Npc]>,
+        state: SavedWorldChanges<'_>,
     ) -> Result<World, Error> {
         self.with_changes(
             blocks,
@@ -124,11 +132,7 @@ impl World {
             &BTreeMap::new(),
             containers,
             signs,
-            StateChanges {
-                clock: Some(clock),
-                angler,
-                non_town_npcs,
-            },
+            state,
         )
     }
 
@@ -140,7 +144,7 @@ impl World {
             &BTreeMap::new(),
             &BTreeMap::new(),
             &BTreeMap::new(),
-            StateChanges {
+            SavedWorldChanges {
                 non_town_npcs: Some(npcs),
                 ..Default::default()
             },
@@ -154,7 +158,7 @@ impl World {
         names: &BTreeMap<i16, String>,
         containers: &BTreeMap<(i32, i32), Option<Chest>>,
         signs: &BTreeMap<(i32, i32), Option<Sign>>,
-        state: StateChanges<'_>,
+        state: SavedWorldChanges<'_>,
     ) -> Result<World, Error> {
         if names.iter().any(|(&index, name)| {
             self.chests.get(index as usize).is_none() || name.encode_utf16().count() > 20
@@ -300,9 +304,13 @@ impl World {
         self.finish_sections(out, offsets, signs, state.non_town_npcs)
     }
 
-    fn write_header(&self, out: &mut BytesMut, changes: &StateChanges<'_>) -> Result<(), Error> {
+    fn write_header(
+        &self,
+        out: &mut BytesMut,
+        changes: &SavedWorldChanges<'_>,
+    ) -> Result<(), Error> {
         out.extend_from_slice(&self.data[..self.offsets[1]]);
-        if changes.clock.is_none() && changes.angler.is_none() {
+        if changes.clock.is_none() && changes.angler.is_none() && changes.banners.is_none() {
             return Ok(());
         }
         let state = self.join_state()?;
@@ -311,6 +319,9 @@ impl World {
                 return Err(Error::Invalid("non-finite world time"));
             }
             state.clock_offsets.write(out, clock);
+        }
+        if let Some(banners) = changes.banners {
+            self.write_banners(out, &state, banners);
         }
         if let Some(angler) = changes.angler {
             let range = state.angler_range;
@@ -332,6 +343,31 @@ impl World {
             out.unsplit(tail);
         }
         Ok(())
+    }
+
+    fn write_banners(
+        &self,
+        out: &mut BytesMut,
+        state: &crate::JoinState,
+        banners: &terraria_protocol::BannerState,
+    ) {
+        let kills = &state.banner_kills;
+        let claims = &state.banner_claims;
+        let kills_extra = (kills.start + banners.kills.len() * 4).min(kills.end);
+        let claims_extra = (claims.start + banners.claimable.len() * 2).min(claims.end);
+        let tail = out.split_off(claims.end);
+        out.truncate(kills.start - 2);
+        out.put_i16_le((banners.kills.len() + (kills.end - kills_extra) / 4) as i16);
+        for &kill_count in &banners.kills {
+            out.put_i32_le(kill_count);
+        }
+        out.extend_from_slice(&self.data[kills_extra..kills.end]);
+        out.put_i16_le((banners.claimable.len() + (claims.end - claims_extra) / 2) as i16);
+        for &claim_count in &banners.claimable {
+            out.put_u16_le(claim_count);
+        }
+        out.extend_from_slice(&self.data[claims_extra..claims.end]);
+        out.unsplit(tail);
     }
 
     fn finish_sections(

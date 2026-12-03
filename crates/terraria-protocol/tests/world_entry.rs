@@ -409,3 +409,66 @@ fn npc_strike_and_ack_wire_layouts() {
     assert!(Packet::decode(&frame(162, &[0])).is_err());
     assert!(Packet::decode_client(&frame(162, &[])).is_err());
 }
+
+#[test]
+fn banner_updates_and_claims_validate_direction_ids_and_lengths() {
+    let messages: [(Packet, &[u8], bool); 4] = [
+        (
+            Packet::BannerKills {
+                banner: 69,
+                count: 50,
+            },
+            &[11, 0, 1, 69, 0, 50, 0, 0, 0],
+            false,
+        ),
+        (
+            Packet::BannerClaimCount {
+                banner: 69,
+                count: 1,
+            },
+            &[11, 0, 2, 69, 0, 1, 0],
+            false,
+        ),
+        (
+            Packet::BannerClaim {
+                banner: 69,
+                count: 2,
+            },
+            &[11, 0, 3, 69, 0, 2, 0],
+            true,
+        ),
+        (
+            Packet::BannerClaimResult {
+                banner: 69,
+                count: 1,
+                granted: true,
+            },
+            &[11, 0, 4, 69, 0, 1, 0, 1],
+            false,
+        ),
+    ];
+    for (packet, payload, from_client) in messages {
+        let decode = if from_client {
+            Packet::decode_client
+        } else {
+            Packet::decode
+        };
+        let wrong_direction = if from_client {
+            Packet::decode
+        } else {
+            Packet::decode_client
+        };
+        assert_eq!(packet.encode().unwrap()[3..], *payload);
+        assert_eq!(decode(&frame(82, payload)).unwrap(), packet);
+        assert!(wrong_direction(&frame(82, payload)).is_err());
+        for length in 0..payload.len() {
+            assert!(decode(&frame(82, &payload[..length])).is_err());
+        }
+        assert!(decode(&frame(82, &[payload, &[0]].concat())).is_err());
+        for invalid in [-1i16, 0, 293] {
+            let mut bad = payload.to_vec();
+            bad[3..5].copy_from_slice(&invalid.to_le_bytes());
+            assert!(decode(&frame(82, &bad)).is_err());
+        }
+    }
+}

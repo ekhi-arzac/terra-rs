@@ -2,7 +2,7 @@
 mod death;
 pub use death::{DeathReason, PlayerDeath, PlayerHurt};
 mod banners;
-pub use banners::{BANNER_TYPES, BannerState};
+pub use banners::{BANNER_MODULE, BANNER_TYPES, BannerState};
 mod items;
 mod liquid;
 pub use items::{DroppedItem, ItemOwner, NEW_ITEM};

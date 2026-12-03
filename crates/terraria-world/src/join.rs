@@ -31,6 +31,8 @@ pub struct JoinState {
     pub(crate) angler_range: Range<usize>,
     pub angler: AnglerState,
     pub banners: terraria_protocol::BannerState,
+    pub(crate) banner_kills: Range<usize>,
+    pub(crate) banner_claims: Range<usize>,
     pub shields: [u16; 4],
     pub cavern_monsters: [u16; 6],
 }
@@ -121,13 +123,16 @@ impl World {
         r.take::<11>()?; // Other rescues, initial invasion size and cultist delay.
         let mut banners = terraria_protocol::BannerState::default();
         let kills = count(r.i16()?.into())?;
+        let kills_start = self.flags.end - r.0.len();
         for i in 0..kills {
             let n = r.i32()?;
             if let Some(entry) = banners.kills.get_mut(i) {
                 *entry = n;
             }
         }
+        let kills_end = self.flags.end - r.0.len();
         let claimable = count(r.i16()?.into())?;
+        let claims_start = self.flags.end - r.0.len();
         for i in 0..claimable {
             let n = r.u16()?;
             if let Some(entry) = banners.claimable.get_mut(i) {
@@ -341,6 +346,8 @@ impl World {
             angler_range: angler_start..angler_end,
             angler: AnglerState { quest, completed },
             banners,
+            banner_kills: kills_start..kills_end,
+            banner_claims: claims_start..dawn_offset,
             shields,
             cavern_monsters: crate::cavern::cavern_monsters(meta.world_id),
         })

@@ -18,7 +18,7 @@ const FLOOR: i16 = 236;
 const LOWER: i16 = 242;
 const LOOT_CHEST: [i16; 2] = [2095, 232];
 
-fn fixture() -> Result<World> {
+pub(super) fn fixture() -> Result<World> {
     let world = World::parse(include_bytes!("../../../docs/fixtures/entry-326.wld").to_vec())?;
     let mut tiles = BTreeMap::new();
     let mut npcs = Vec::new();
@@ -55,14 +55,14 @@ pub(super) fn prepare(directory: &Path) -> Result<()> {
     super::save_fixture(fixture()?, directory, "npc-combat.wld")
 }
 
-fn last_npc(log: &[Packet], kind: i32) -> Option<NpcSync> {
+pub(super) fn last_npc(log: &[Packet], kind: i32) -> Option<NpcSync> {
     log.iter().rev().find_map(|packet| match packet {
         Packet::NpcSync(npc) if i32::from(npc.kind) == kind => Some(*npc),
         _ => None,
     })
 }
 
-async fn join(
+pub(super) async fn join(
     addr: SocketAddr,
     password: Option<&str>,
     log: &mut Vec<Packet>,

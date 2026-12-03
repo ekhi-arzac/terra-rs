@@ -435,7 +435,7 @@ impl Roster {
                     batch.extend_from_slice(&Packet::NpcSync(enemy.snapshot()).encode()?);
                 }
                 if enemy.sync.position != before && matches!(enemy.origin, Origin::Saved) {
-                    positions.push((enemy.sync.slot, Some(enemy.sync.position)));
+                    positions.push((enemy.sync.slot, enemy.sync.position));
                 }
             }
             Ok::<_, Error>(())
@@ -443,7 +443,7 @@ impl Roster {
         for slot in expired {
             self.enemies.remove(&slot);
         }
-        world.update_saved_npcs(&positions);
+        world.update_saved_npc_positions(&positions);
         if !batch.is_empty() {
             self.send(None, batch.freeze());
         }
@@ -465,12 +465,10 @@ impl Roster {
         enemy.apply_hit(strike);
         let state = enemy.snapshot();
         if enemy.life == 0 {
-            let saved = matches!(enemy.origin, Origin::Saved);
+            let saved_slot = matches!(enemy.origin, Origin::Saved).then_some(strike.slot);
             let loot = enemy.loot(&mut self.loot_random);
             self.enemies.remove(&strike.slot);
-            if saved && let Some(world) = &self.world {
-                world.saved_npc_killed(strike.slot);
-            }
+            self.record_enemy_kill(player, state.kind, saved_slot)?;
             for drop in loot {
                 self.spawn_drop(player, drop)?;
             }
@@ -631,6 +629,7 @@ mod tests {
         };
         roster.strike_npc(0, hit).unwrap();
         assert!(roster.enemies.is_empty());
+        let revision_after_kill = world.revision();
         let second = next_spawn(&mut roster, &world).unwrap();
         assert_eq!(first.slot, second.slot);
         assert_eq!(first.generation.wrapping_add(1), second.generation);
@@ -661,11 +660,6 @@ mod tests {
         assert!(!roster.enemies.is_empty());
         roster.advance_enemies(&world).unwrap();
         assert!(roster.enemies.is_empty());
-        let temp = tempfile::tempdir().unwrap();
-        assert!(
-            !world
-                .save_changes(&temp.path().join("no-edit.wld"), &mut Default::default())
-                .unwrap()
-        );
+        assert_eq!(world.revision(), revision_after_kill);
     }
 }

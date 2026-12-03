@@ -62,6 +62,8 @@ The roster owns mutable health and motion for supported enemies loaded from the 
 
 A defeat places Gel and any Rainbow Bricks in the existing ground item roster. Drops start near the center of the defeated enemy and use the same motion and nearest-player pickup rules as other drops. Loot quantity and starting velocity use the world ID to seed the session's random generator. A player can persist material by depositing it in a chest.
 
+Supported slime defeats update the world's banner tally in the same revision as removal of a saved enemy. The roster broadcasts tally and availability changes and sends each claim result to the requesting socket. World entry takes a fresh banner snapshot and catches up if the revision changes during transfer. The disk worker stores both arrays in the world header with the other edits in the checkpoint.
+
 The same roster spawns Blue and Green Slimes above exposed grass during ordinary Classic daytime before Hardmode. Spawn attempts sample a bounded area around a living player and reject sites in any connected player's viewing rectangle. The roster reserves saved NPC slots, increments the generation on each natural slot reuse, and expires natural enemies after 750 ticks outside the active-player range. Natural enemies stay in memory for the session.
 
 Naturally spawned slimes wait on solid ground between two short hops and a higher hop. They start in the direction of their spawn target. A wounded slime checks for the nearest living player before each launch. The roster applies the hop through the same collision sweep as knockback and publishes the jump phase, position and velocity in NPC snapshots.

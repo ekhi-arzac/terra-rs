@@ -32,7 +32,7 @@ Fields in each row appear in wire order. Directions describe the direct join seq
 | 32 SyncChestItem | S → C during transfer | i16 chest index, u8 slot, i16 stack, u8 prefix, i16 item ID. Empty slots are transmitted. |
 | 49 InitialSpawn | S → C | Empty. Invites the client to send packet 12. |
 | 82 NetModules, text module | Both | u16 module ID 1. Client sends command-name string and text string. Server sends u8 author, NetworkText and RGB. The supported chat command is `Say`. |
-| 82 NetModules, banner full state | S → C | u16 module ID 11, u8 subtype 0, i16 count and i32 kills per entry, i16 count and u16 claimable banners per entry. Release 326 sends 293 entries for each array. |
+| 82 NetModules, banners | Both | u16 module ID 11 followed by the u8 subtype and fields documented below. |
 | 101 Lunar tower shields | S → C | Four u16 strengths in solar, vortex, nebula and stardust order. |
 | 136 Cavern monster variants | S → C | Six u16 NPC types, three per species group. The world ID seeds their selection. |
 | 129 FinishedConnectingToServer | S → C | Empty. |
@@ -119,6 +119,18 @@ For supported ore transformations, packet 21 updates the existing slot with the 
 Section delivery includes the supported local residents. The full initial resident and buff list precedes the spawn invitation. Housing follows player spawn and precedes the entry acknowledgement.
 
 The server matches a strike against the active enemy's slot and generation. It acknowledges the attacker, relays an accepted strike to other players and sends updated life in packet 23. The life field uses the width determined by the NPC's maximum life, including for the zero-life removal. Live enemies appear before the spawn invitation and are refreshed before the entry acknowledgement. A death between the two snapshots clears the earlier instance.
+
+### Banner state and claims
+
+| Subtype | Direction | Payload after the module ID and subtype |
+| --- | --- | --- |
+| 0 | S → C | i16 kills array length, i32 kills per entry, i16 claimable array length, u16 claimable per entry. Releases 326 and 329 use 293 entries in each array. |
+| 1 | S → C | i16 banner ID, i32 total kills. |
+| 2 | S → C | i16 banner ID, u16 claimable count. |
+| 3 | C → S | i16 banner ID, u16 requested amount. |
+| 4 | S → C | i16 banner ID, u16 resolved amount, u8 success flag. |
+
+The server broadcasts changes to kills and claimable counts. It sends claim results only to the requesting player. A partial claim can produce one success result and one failure result for the remainder. The client grants the item on a successful response.
 
 
 ## Angler quest status

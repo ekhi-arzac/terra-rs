@@ -1,4 +1,5 @@
 //! The roster owner serializes membership and player updates. Socket writes never run on it.
+mod banners;
 mod construction;
 mod death;
 mod enemies;
@@ -738,6 +739,9 @@ impl Roster {
                     return Ok(());
                 }
                 match packet {
+                    Packet::BannerClaim { banner, count } => {
+                        self.claim_banner(slot, banner, count)?
+                    }
                     Packet::AnglerQuestFinished => {
                         if let (Some(world), Some(appearance)) =
                             (&self.world, &peer.character.appearance)
@@ -1468,6 +1472,7 @@ fn update(frame: &terraria_protocol::Frame, slot: u8) -> Result<Packet, Protocol
         | Packet::RequestNpcName(_)
         | Packet::RequestChest(_)
         | Packet::QuickStack { .. }
+        | Packet::BannerClaim { .. }
         | Packet::RequestSign(_)
         | Packet::AnglerQuestFinished
         | Packet::HitSwitch(_)
@@ -1533,7 +1538,7 @@ pub(super) async fn play(
                 && let Some(header) = frame.payload.first_chunk::<2>()
             {
                 let module = u16::from_le_bytes(*header);
-                if module != 1 {
+                if !matches!(module, 1 | terraria_protocol::BANNER_MODULE) {
                     if reported_modules.len() < 32 && reported_modules.insert(module) {
                         tracing::info!(slot, module, "ignoring unimplemented active net module");
                     }

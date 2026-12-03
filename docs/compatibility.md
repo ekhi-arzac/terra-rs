@@ -231,7 +231,13 @@ The three-client `terraria-testkit npc-motion ADDR` probe observed a nonlethal h
 
 The three-client `terraria-testkit npc-loot ADDR` probe matched the ordinary material ranges on both servers. A defeated Blue Slime dropped 1–2 Gel and a Rainbow Slime dropped 1–20 Gel and 30–60 Rainbow Bricks. A second player received the reservation, collected the bricks and deposited the same stack in a shared chest. The fresh entrant saw the deposited stack, and the Rust regression found it after shutdown and reload. The probe checks the ranges because the rolls differ between servers.
 
-Create separate copies with `terraria-testkit npc-combat-fixture NEW_DIR` and start each server using its own `npc-combat.wld`. The motion and loot probes change the fixture. The Rust simulation covers gravity, dry terrain collision and knockback for these two classic enemy types. Coin and rare drops, special-seed modifiers, banner progress, autonomous movement for world-loaded enemies, swimming and attack validation remain open.
+Create separate copies with `terraria-testkit npc-combat-fixture NEW_DIR` and start each server using its own `npc-combat.wld`. The motion and loot probes change the fixture. The Rust simulation covers gravity, dry terrain collision and knockback for these two classic enemy types. Coin and rare drops, special-seed modifiers, autonomous movement for world-loaded enemies, swimming and attack validation remain open.
+
+## Shared banner progress
+
+The `terraria-testkit banners ADDR` probe passed on Rust and Terraria 1.4.6.2. Blue and Rainbow Slime defeats increased each shared tally from 49 to 50, unlocked one claim per species and announced both milestones. A late entrant saw the updated counts. Two players concurrently requested two Blue Slime Banners each. Between them they received one successful claim, and both received results accounting for their full requests. A fresh entrant saw zero Blue and one Rainbow banner available. Both saved worlds reloaded with these counts.
+
+Create separate worlds with `terraria-testkit banner-fixture NEW_DIR`, use each `banners.wld` for one run and check it after shutdown with `terraria-testkit banner-save FILE`. Rust also tracks Green Slime defeats using the installed server's banner ID and threshold. Claim requests can consume available banners from existing saves. Banner buffs, tallies for other enemies and bestiary progression remain open.
 
 ## Surface enemy spawning
 

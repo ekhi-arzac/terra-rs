@@ -249,6 +249,23 @@ pub enum Packet {
         color: [u8; 3],
     },
     BannerState(Box<crate::BannerState>),
+    BannerKills {
+        banner: i16,
+        count: i32,
+    },
+    BannerClaimCount {
+        banner: i16,
+        count: u16,
+    },
+    BannerClaim {
+        banner: i16,
+        count: u16,
+    },
+    BannerClaimResult {
+        banner: i16,
+        count: u16,
+        granted: bool,
+    },
     TowerShields([u16; 4]),
     CavernMonsters([u16; 6]),
     Ping,
@@ -332,7 +349,11 @@ impl Packet {
             Self::PlayerTeam { .. } => 45,
             Self::PlayerPvp { .. } => 30,
             Self::ChatCommand { .. } | Self::ChatMessage { .. } => 82,
-            Self::BannerState(_) => 82,
+            Self::BannerState(_)
+            | Self::BannerKills { .. }
+            | Self::BannerClaimCount { .. }
+            | Self::BannerClaim { .. }
+            | Self::BannerClaimResult { .. } => 82,
             Self::TowerShields(_) => 101,
             Self::CavernMonsters(_) => 136,
             Self::Ping => 154,
@@ -649,7 +670,7 @@ impl Packet {
                     text: NetworkText::read(&mut r, 0)?,
                     color: r.take()?,
                 },
-                (11, false) => Self::BannerState(Box::new(crate::BannerState::read(&mut r)?)),
+                (crate::BANNER_MODULE, _) => crate::banners::read_packet(&mut r, from_client)?,
                 _ => return Err(Error::Invalid("unsupported net module")),
             },
             101 => Self::TowerShields(r.i16s::<4>()?.map(|v| v as u16)),
@@ -938,8 +959,29 @@ impl Packet {
             Self::LiquidUpdate(update) => update.write(&mut out),
             Self::LiquidBatch(changes) => crate::liquid::write_batch(&mut out, changes)?,
             Self::BannerState(s) => {
-                out.put_u16_le(11);
+                out.put_u16_le(crate::BANNER_MODULE);
                 s.write(&mut out);
+            }
+            Self::BannerKills { banner, count } => {
+                crate::banners::write_update_header(&mut out, 1, *banner)?;
+                out.put_i32_le(*count);
+            }
+            Self::BannerClaimCount { banner, count } => {
+                crate::banners::write_update_header(&mut out, 2, *banner)?;
+                out.put_u16_le(*count);
+            }
+            Self::BannerClaim { banner, count } => {
+                crate::banners::write_update_header(&mut out, 3, *banner)?;
+                out.put_u16_le(*count);
+            }
+            Self::BannerClaimResult {
+                banner,
+                count,
+                granted,
+            } => {
+                crate::banners::write_update_header(&mut out, 4, *banner)?;
+                out.put_u16_le(*count);
+                out.put_u8(u8::from(*granted));
             }
             Self::TowerShields(a) => {
                 for &n in a {

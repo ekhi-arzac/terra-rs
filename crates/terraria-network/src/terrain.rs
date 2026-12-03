@@ -1,3 +1,4 @@
+mod banners;
 pub(super) mod signs;
 pub(super) mod wiring;
 
@@ -11,20 +12,23 @@ use std::{
 };
 use terraria_protocol::Error as ProtocolError;
 use terraria_protocol::{
-    LiquidUpdate, NetworkText, Packet, WorldData,
+    BannerState, LiquidUpdate, NetworkText, Packet, WorldData,
     section::{SECTION_HEIGHT, SECTION_WIDTH},
 };
 use terraria_protocol::{TilePatch, section::section_tile};
-use terraria_world::{AnglerState, ChestStack, Tile, World};
+use terraria_world::{AnglerState, ChestStack, SavedWorldChanges, Tile, World};
 use tokio::{
     io::{AsyncWrite, AsyncWriteExt},
     sync::Semaphore,
 };
 
+pub(super) const BANNER_INTERVAL: i32 = 50;
+
 pub(super) struct LoadedWorld {
     pub data: WorldData,
     time_rate: u32,
     pub residents: Vec<crate::residents::Resident>,
+    resident_state: Bytes,
     join_state: bytes::Bytes,
     source: World,
     workers: Arc<Semaphore>,
@@ -74,6 +78,8 @@ struct WorldEdits {
     clock: terraria_world::WorldClock,
     angler: AnglerState,
     angler_revision: u64,
+    banners: BannerState,
+    banner_revision: u64,
     phase_revision: u64,
     content_revision: u64,
     tiles: BTreeMap<[u16; 2], BTreeMap<[i16; 2], TileEdit>>,
@@ -119,6 +125,7 @@ impl LoadedWorld {
         };
         let clock = edits.clock;
         let angler = (edits.angler_revision > checkpoint.revision).then(|| edits.angler.clone());
+        let banners = (edits.banner_revision > checkpoint.revision).then(|| edits.banners.clone());
         let npcs = edits
             .saved_npc_edits
             .values()
@@ -143,13 +150,16 @@ impl LoadedWorld {
             });
         drop(edits);
         let base = checkpoint.published.as_ref().unwrap_or(&self.source);
-        let updated = base.checkpoint_with_npcs(
+        let updated = base.checkpoint_with_world_changes(
             &blocks,
             &containers,
             &signs,
-            clock,
-            angler.as_ref(),
-            npcs.as_deref(),
+            SavedWorldChanges {
+                clock: Some(clock),
+                angler: angler.as_ref(),
+                non_town_npcs: npcs.as_deref(),
+                banners: banners.as_ref(),
+            },
         )?;
         base.publish_edits(&updated, path)?;
         checkpoint.published = Some(updated);
@@ -175,8 +185,8 @@ impl LoadedWorld {
                 .encode()?,
             );
         }
+        let resident_state = join_state.split().freeze();
         for p in [
-            Packet::BannerState(Box::new(state.banners)),
             Packet::TowerShields(state.shields),
             Packet::CavernMonsters(state.cavern_monsters),
         ] {
@@ -193,12 +203,14 @@ impl LoadedWorld {
             data,
             time_rate,
             residents,
+            resident_state,
             join_state: join_state.freeze(),
             edits: RwLock::new(WorldEdits {
                 containers,
                 signs,
                 clock,
                 angler: state.angler,
+                banners: state.banners,
                 ..Default::default()
             }),
             source,
@@ -241,11 +253,7 @@ impl LoadedWorld {
         clock.daytime && !clock.eclipse && !clock.blood_moon
     }
 
-    pub fn saved_npc_killed(&self, slot: u8) {
-        self.update_saved_npcs(&[(slot, None)]);
-    }
-
-    pub fn update_saved_npcs(&self, changes: &[(u8, Option<[f32; 2]>)]) {
+    pub fn update_saved_npc_positions(&self, changes: &[(u8, [f32; 2])]) {
         if changes.is_empty() {
             return;
         }
@@ -253,9 +261,13 @@ impl LoadedWorld {
         edits.revision += 1;
         let revision = edits.revision;
         for &(slot, position) in changes {
-            edits
-                .saved_npc_edits
-                .insert(slot, SavedNpcEdit { revision, position });
+            edits.saved_npc_edits.insert(
+                slot,
+                SavedNpcEdit {
+                    revision,
+                    position: Some(position),
+                },
+            );
         }
     }
     pub fn angler_quest(&self, name: &str) -> Packet {
@@ -542,6 +554,9 @@ impl LoadedWorld {
             edits.clock.apply(&mut data);
             out.extend_from_slice(&Packet::WorldData(Box::new(data)).encode()?);
         }
+        if edits.banner_revision > since {
+            out.extend_from_slice(&Packet::BannerState(Box::new(edits.banners.clone())).encode()?);
+        }
         if edits.content_revision <= since {
             return Ok(());
         }
@@ -691,6 +706,9 @@ impl LoadedWorld {
             self.send_section(out, self.section_snapshot(index)?)
                 .await?;
         }
+        out.write_all(&self.resident_state).await?;
+        let banners = Packet::BannerState(Box::new(self.edits.read().unwrap().banners.clone()));
+        write_packet(out, &banners).await?;
         out.write_all(&self.join_state).await?;
         Ok(sections.into_iter().collect())
     }
@@ -789,17 +807,32 @@ mod tests {
             town: None,
         });
         let source = source.with_non_town_npcs(&inserted)?;
+        let initial_kills = source.join_state()?.banners.kills[69];
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("residents.wld");
         source.save(&path)?;
         let world = LoadedWorld::new(source)?;
         let mut checkpoint = Checkpoint::default();
-        world.saved_npc_killed(first);
+        let since = world.revision();
+        world.record_enemy_kill(Some(first), Some(69));
+        assert_eq!(world.revision(), since + 1);
+        world.finish_angler_quest("Tanner");
+        let mut catch_up = BytesMut::new();
+        world.catch_up(since, &BTreeSet::new(), &mut catch_up)?;
+        let frame = terraria_protocol::Frame::split(&mut catch_up)?.unwrap();
+        assert!(
+            matches!(Packet::decode(&frame)?, Packet::BannerState(banners)
+            if banners.kills[69] == initial_kills + 1)
+        );
+        assert!(catch_up.is_empty());
         assert!(world.save_changes(&path, &mut checkpoint)?);
-        world.saved_npc_killed(first + 1);
+        world.record_enemy_kill(Some(first + 1), None);
         assert!(world.save_changes(&path, &mut checkpoint)?);
         assert!(!world.save_changes(&path, &mut checkpoint)?);
         let saved = World::load(path)?;
+        let state = saved.join_state()?;
+        assert_eq!(state.banners.kills[69], initial_kills + 1);
+        assert!(state.angler.completed.iter().any(|name| name == "Tanner"));
         assert_eq!(
             saved.npcs().iter().map(|npc| npc.kind).collect::<Vec<_>>(),
             [37, 22, 243]
