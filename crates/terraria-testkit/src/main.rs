@@ -27,6 +27,7 @@ mod shimmer_drops;
 mod signs;
 mod surface_spawns;
 mod teams;
+mod water_flow;
 mod wet_drops;
 use std::{env, error::Error, fs, io, net::SocketAddr, path::Path, time::Duration};
 use terraria_network::{read_frame, write_packet};
@@ -523,6 +524,15 @@ async fn main() -> Result<()> {
                 .await?;
             }
             "liquid-fixture" => return liquids::prepare(Path::new(addr)),
+            "water-flow-fixture" => return water_flow::prepare(Path::new(addr)),
+            "water-flow" => {
+                return timeout(
+                    deadline,
+                    water_flow::run(addr.parse()?, password.as_deref()),
+                )
+                .await?;
+            }
+            "water-flow-save" => return water_flow::check_save(Path::new(addr)),
             "lock-fixture" => return locks::prepare(Path::new(addr)),
             "locks" => {
                 return timeout(deadline, locks::run(addr.parse()?, password.as_deref())).await?;
@@ -624,7 +634,7 @@ async fn main() -> Result<()> {
         [cmd,addr,case] if cmd == "probe" => (addr,None,Scenario::parse(case)?,None),
         [cmd,a,b,case] if cmd == "compare" => (a,Some(b),Scenario::parse(case)?,None),
         [cmd,addr,path] if cmd == "capture-world" => (addr,None,Scenario::Join,Some(Path::new(path))),
-        _ => return Err("usage: terraria-testkit angler-fixture NEW_DIR | angler ADDR | angler-saved ADDR | banner-fixture NEW_DIR | banners ADDR | banner-save FILE | town-chat ADDR NPC | housing-fixture NEW_DIR | housing ADDR | housing-save FILE | container-fixture NEW_DIR | containers ADDR | quick-stack-fixture NEW_DIR | quick-stack ADDR | drop-fixture NEW_DIR | drops ADDR | npc-combat-fixture NEW_DIR | npc-combat ADDR | npc-contact ADDR | npc-motion ADDR | npc-loot ADDR | sapling-fixture NEW_DIR | saplings ADDR | sapling-save FILE | surface-spawn-fixture NEW_DIR | surface-spawns ADDR | surface-hops ADDR | drops-shaped ADDR | conveyor-fixture NEW_DIR | conveyor-drops ADDR | shimmer-fixture NEW_DIR | shimmer-drops ADDR | lava-fixture NEW_DIR | lava-drops ADDR | wet-fixture NEW_DIR | wet-drops ADDR | stacking-fixture NEW_DIR | stacking ADDR | lock-fixture NEW_DIR | locks ADDR | construction-fixture NEW_DIR | construction ADDR | platforms ADDR | liquid-fixture NEW_DIR | liquids ADDR | sign-fixture NEW_DIR | signs ADDR | sign-lifecycle ADDR | clock ADDR | teams ADDR | respawn ADDR | hurt ADDR | projectiles ADDR | resources ADDR CHEST_X CHEST_Y | exploration ADDR | peers ADDR [ADDR] | probe ADDR CASE | compare REFERENCE CANDIDATE CASE | capture-world ADDR OUTPUT".into()),
+        _ => return Err("usage: terraria-testkit angler-fixture NEW_DIR | angler ADDR | angler-saved ADDR | banner-fixture NEW_DIR | banners ADDR | banner-save FILE | town-chat ADDR NPC | housing-fixture NEW_DIR | housing ADDR | housing-save FILE | container-fixture NEW_DIR | containers ADDR | quick-stack-fixture NEW_DIR | quick-stack ADDR | drop-fixture NEW_DIR | drops ADDR | npc-combat-fixture NEW_DIR | npc-combat ADDR | npc-contact ADDR | npc-motion ADDR | npc-loot ADDR | sapling-fixture NEW_DIR | saplings ADDR | sapling-save FILE | surface-spawn-fixture NEW_DIR | surface-spawns ADDR | surface-hops ADDR | drops-shaped ADDR | conveyor-fixture NEW_DIR | conveyor-drops ADDR | shimmer-fixture NEW_DIR | shimmer-drops ADDR | lava-fixture NEW_DIR | lava-drops ADDR | wet-fixture NEW_DIR | wet-drops ADDR | stacking-fixture NEW_DIR | stacking ADDR | lock-fixture NEW_DIR | locks ADDR | construction-fixture NEW_DIR | construction ADDR | platforms ADDR | liquid-fixture NEW_DIR | liquids ADDR | water-flow-fixture NEW_DIR | water-flow ADDR | water-flow-save FILE | sign-fixture NEW_DIR | signs ADDR | sign-lifecycle ADDR | clock ADDR | teams ADDR | respawn ADDR | hurt ADDR | projectiles ADDR | resources ADDR CHEST_X CHEST_Y | exploration ADDR | peers ADDR [ADDR] | probe ADDR CASE | compare REFERENCE CANDIDATE CASE | capture-world ADDR OUTPUT".into()),
     };
     let password = env::var("TERRARIA_PROBE_PASSWORD").ok();
     let run = |address: SocketAddr| {

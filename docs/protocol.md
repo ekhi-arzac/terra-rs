@@ -186,6 +186,8 @@ Packet 48 carries two i16 tile coordinates, an amount byte, and a liquid type by
 
 Net module 0 in packet 82 begins with a u16 entry count. Each entry has a packed little-endian u32 coordinate with x in the upper half and y in the lower half, then the amount and type bytes. Rust bounds the entry count by the frame and accepts the module from the server direction.
 
+Simulated flow sends a module 0 batch to each affected section, including zero amounts for drained cells. Obsidian formation also sends a packet 20 patch for the new block. Recent terrain and water changes share the same journal for join catch-up and saves.
+
 ## Hammering and wire edits
 
 Packet 17 actions 7 and 23 toggle a half-block. The stock client uses action 23 with value zero to clear an existing slope as it toggles. Action 14 sets a slope in the range 0–4, where zero restores the full block. Rust supports these edits for common terrain and checks for protected tiles above the block. Hammer actions publish the resulting tile in packet 20.

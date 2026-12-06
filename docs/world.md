@@ -62,4 +62,4 @@ Opening a valid sign tile without a text record creates an empty record. The liv
 
 The world header holds the Angler quest index and the names that completed it that day. A checkpoint updates the list and adjusts section offsets when the encoded names change its length. Dawn clears the list. The quest index stays at the value loaded from the world until an external save changes it.
 
-Liquid cell edits travel through the tile journal. Saving a dry cell omits the liquid field. Saving a filled cell preserves the type and amount alongside its other tile fields.
+Liquid cell edits and simulated flow travel through the tile journal. Saving a dry cell omits the liquid field. Saving a filled cell preserves the type and amount alongside its other tile fields. Reloading indexes the edges of water runs, so a saved falling column can resume without a separate liquid-queue field.

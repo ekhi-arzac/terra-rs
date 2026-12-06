@@ -275,7 +275,11 @@ Create separate disposable fixtures with `terraria-testkit sign-fixture NEW_DIR`
 
 ## Liquid cell synchronization
 
-The `terraria-testkit liquids ADDR` probe passed on the installed 1.4.6.1 server and Rust. It fills four sealed cells with 200 units each of water, lava, honey and shimmer, drains the water, and verifies the resulting terrain on a late join. The loopback regression saves the same changes and reloads the world to verify all four cells. Create separate disposable fixtures with `terraria-testkit liquid-fixture NEW_DIR` and start each server on its own `liquids.wld`. This comparison covers client-reported amounts in sealed cells. Flow, mixing and world-generated liquid updates remain incomplete.
+The `terraria-testkit liquids ADDR` probe passed on the installed 1.4.6.1 server and Rust. It fills four sealed cells with 200 units each of water, lava, honey and shimmer, drains the water, and verifies the resulting terrain on a late join. The loopback regression saves the same changes and reloads the world to verify all four cells. Create separate disposable fixtures with `terraria-testkit liquid-fixture NEW_DIR` and start each server on its own `liquids.wld`. This comparison covers client-reported amounts in sealed cells.
+
+The three-player `terraria-testkit water-flow ADDR` probe passed on Rust and Terraria 1.4.6.2. Removing a gate let 255 units of water drain through a shaft and settle at 85 units in each of three basin cells spanning a section boundary. In two other shafts, falling water onto lava formed obsidian. Mining one of the new blocks yielded the same item on both connected sockets. A late entrant saw the basin, the remaining obsidian, and the mined cell. The shutdown saves from both servers reloaded with those states. Create separate `water-flow.wld` fixtures with `terraria-testkit water-flow-fixture NEW_DIR` and inspect their shutdown saves with `terraria-testkit water-flow-save FILE`.
+
+Rust advances water in open channels, through platforms and past inactive blocks. Its fixed work budget controls how quickly a large spill settles. The native regression resumes a saved falling column and checks the final water amount. Horizontal liquid reactions, lava, honey and shimmer flow, evaporation, pumps and furniture interactions remain open.
 
 ## Hammer shapes and wire edits
 

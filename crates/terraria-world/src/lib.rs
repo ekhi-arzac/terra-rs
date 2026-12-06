@@ -12,9 +12,11 @@ pub use saving::{ChestStack, SavedWorldChanges};
 mod bestiary;
 pub use bestiary::BestiaryState;
 mod sections;
+mod water;
 use terraria_binary::tiles;
 pub use terraria_binary::tiles::{Liquid, Tile};
 use terraria_protocol::section::TileEntity;
+pub use water::open_water_amount;
 
 use std::{
     fs::File,
@@ -95,6 +97,7 @@ pub struct World {
     active_interior: u32,
     has_dungeon: bool,
     forest_saplings: Vec<[i16; 2]>,
+    water_edges: Vec<[i16; 2]>,
     chests: Vec<Chest>,
     signs: Vec<Sign>,
     bestiary: BestiaryState,
@@ -167,6 +170,7 @@ impl World {
         let mut active_interior = 0;
         let mut has_dungeon = false;
         let mut forest_saplings = Vec::new();
+        let mut water_edges = Vec::new();
         for x in 0..meta.width {
             columns.push(offsets[2] - tiles.0.len());
             let mut rows_left = meta.height;
@@ -174,6 +178,12 @@ impl World {
                 let (tile, run) =
                     tiles::read_run(&mut tiles, &data[important.clone()], type_count)?;
                 let y = meta.height - rows_left;
+                if open_water_amount(tile).is_some_and(|amount| amount > 0) {
+                    water_edges.push([x as i16, y as i16]);
+                    if run > 1 {
+                        water_edges.push([x as i16, (y + run - 1) as i16]);
+                    }
+                }
                 if tile.block == Some(20)
                     && matches!(tile.frame, Some((0 | 18 | 36, 18)))
                     && tile.flags[2] & 4 == 0
@@ -225,6 +235,7 @@ impl World {
             active_interior,
             has_dungeon,
             forest_saplings,
+            water_edges,
             chests,
             signs,
             bestiary,
@@ -270,6 +281,10 @@ impl World {
 
     pub fn forest_saplings(&self) -> &[[i16; 2]] {
         &self.forest_saplings
+    }
+
+    pub fn water_edges(&self) -> &[[i16; 2]] {
+        &self.water_edges
     }
 
     /// Publish the exact validated input image, including every opaque field and section.

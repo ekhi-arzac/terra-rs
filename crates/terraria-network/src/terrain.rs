@@ -2,6 +2,7 @@ mod banners;
 mod bestiary;
 mod housing;
 pub(super) mod signs;
+mod water;
 pub(super) mod wiring;
 
 use crate::containers::{ContainerLayout, StackChanges};
@@ -90,6 +91,7 @@ struct WorldEdits {
     bestiary_revision: u64,
     housing: housing::Housing,
     forest_saplings: BTreeSet<[i16; 2]>,
+    water: water::WaterQueue,
     phase_revision: u64,
     content_revision: u64,
     tiles: BTreeMap<[u16; 2], BTreeMap<[i16; 2], TileEdit>>,
@@ -426,6 +428,7 @@ impl LoadedWorld {
         let revision = edits.revision;
         edits.content_revision = revision;
         for &(pos, tile) in changes {
+            edits.water.wake(pos, self.data.size);
             if crate::trees::sapling_base(pos, tile) == Some(pos) {
                 edits.forest_saplings.insert(pos);
             } else {
