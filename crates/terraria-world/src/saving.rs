@@ -1,5 +1,5 @@
 use super::{AnglerState, Chest, Error, Npc, SECTION_COUNT, Sign, Tile, World, WorldClock};
-use crate::{BestiaryState, bestiary::BESTIARY_SECTION};
+use crate::{BestiaryState, SavedTownHome, bestiary::BESTIARY_SECTION};
 use bytes::{BufMut, BytesMut};
 use std::{
     collections::BTreeMap,
@@ -23,6 +23,7 @@ pub struct SavedWorldChanges<'a> {
     pub non_town_npcs: Option<&'a [Npc]>,
     pub banners: Option<&'a terraria_protocol::BannerState>,
     pub bestiary: Option<&'a BestiaryState>,
+    pub town_homes: Option<&'a BTreeMap<u8, SavedTownHome>>,
 }
 
 impl World {
@@ -175,6 +176,7 @@ impl World {
             if signs.is_empty()
                 && state.non_town_npcs.is_none()
                 && state.bestiary.is_none()
+                && state.town_homes.is_none()
                 && offsets[1] == self.offsets[1]
             {
                 out.extend_from_slice(&self.data[self.offsets[1]..]);
@@ -390,14 +392,19 @@ impl World {
             self.write_signs(&mut out, signs)?;
         }
         offsets[4] = out.len();
+        self.write_town_npcs(&mut out, state.town_homes)?;
         if let Some(npcs) = state.non_town_npcs {
             self.write_non_town_npcs(&mut out, npcs)?;
         } else {
-            out.extend_from_slice(&self.data[self.offsets[4]..self.offsets[5]]);
+            out.extend_from_slice(&self.data[self.non_town_npc_start..self.offsets[5]]);
         }
         for (i, offset) in offsets.iter_mut().enumerate().take(SECTION_COUNT).skip(5) {
             *offset = out.len();
-            if i == BESTIARY_SECTION
+            if i == 7
+                && let Some(homes) = state.town_homes
+            {
+                self.write_town_rooms(&mut out, homes)?;
+            } else if i == BESTIARY_SECTION
                 && let Some(bestiary) = state.bestiary
             {
                 bestiary.write(&mut out)?;
@@ -420,12 +427,62 @@ impl World {
         self.validate_revision(out)
     }
 
+    fn write_town_npcs(
+        &self,
+        out: &mut BytesMut,
+        homes: Option<&BTreeMap<u8, SavedTownHome>>,
+    ) -> Result<(), Error> {
+        let start = out.len();
+        out.extend_from_slice(&self.data[self.offsets[4]..self.non_town_npc_start]);
+        for (&slot, edit) in homes.into_iter().flatten() {
+            let offsets = self
+                .town_home_offsets
+                .get(usize::from(slot))
+                .ok_or(Error::Invalid("saved housing slot"))?;
+            let position = start + offsets.home;
+            out[position] = u8::from(edit.homeless);
+            for (axis, value) in edit.position.into_iter().enumerate() {
+                let at = position + 1 + axis * 4;
+                out[at..at + 4].copy_from_slice(&value.to_le_bytes());
+            }
+            if !edit.homeless {
+                out[start + offsets.despawn] = 0;
+            }
+        }
+        Ok(())
+    }
+
+    fn write_town_rooms(
+        &self,
+        out: &mut BytesMut,
+        homes: &BTreeMap<u8, SavedTownHome>,
+    ) -> Result<(), Error> {
+        let assignments: BTreeMap<_, _> = homes
+            .iter()
+            .map(|(&slot, home)| (self.npcs[usize::from(slot)].kind, home.assignment))
+            .collect();
+        let mut rooms = self.town_room_assignments()?;
+        rooms.retain(|(kind, _)| !assignments.contains_key(kind));
+        rooms.extend(
+            assignments
+                .into_iter()
+                .filter_map(|(kind, pos)| Some((kind, pos?))),
+        );
+        out.put_i32_le(i32::try_from(rooms.len()).map_err(|_| Error::Invalid("town room count"))?);
+        for (kind, position) in rooms {
+            out.put_i32_le(kind);
+            for axis in position {
+                out.put_i32_le(axis);
+            }
+        }
+        Ok(())
+    }
+
     fn write_non_town_npcs(&self, out: &mut BytesMut, npcs: &[Npc]) -> Result<(), Error> {
-        let towns = self.npcs.iter().filter(|npc| npc.town.is_some()).count();
+        let towns = self.town_home_offsets.len();
         if npcs.len() > usize::from(terraria_protocol::MAX_NPCS) - towns {
             return Err(Error::Invalid("saved NPC slot limit"));
         }
-        out.extend_from_slice(&self.data[self.offsets[4]..self.non_town_npc_start]);
         for npc in npcs {
             if npc.town.is_some() || !npc.position.iter().all(|n| n.is_finite()) {
                 return Err(Error::Invalid("non-town NPC record"));

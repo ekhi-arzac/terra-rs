@@ -562,11 +562,22 @@ impl Packet {
                 name: r.string()?.to_owned(),
                 variation: r.i32()?,
             },
-            60 => Self::NpcHome {
-                slot: r.i16()?,
-                position: r.i16s()?,
-                state: r.byte()?,
-            },
+            60 => {
+                let slot = r.i16()?;
+                let position = r.i16s()?;
+                let state = r.byte()?;
+                if !(0..i16::from(crate::MAX_NPCS)).contains(&slot)
+                    || state > 2
+                    || (from_client && state > 1)
+                {
+                    return Err(Error::Invalid("NPC housing"));
+                }
+                Self::NpcHome {
+                    slot,
+                    position,
+                    state,
+                }
+            }
             80 => Self::PlayerChest {
                 player: r.byte()?,
                 chest: r.i16()?,
@@ -833,6 +844,9 @@ impl Packet {
                 position,
                 state,
             } => {
+                if !(0..i16::from(crate::MAX_NPCS)).contains(slot) || *state > 2 {
+                    return Err(Error::Invalid("NPC housing"));
+                }
                 out.put_i16_le(*slot);
                 for v in position {
                     out.put_i16_le(*v);

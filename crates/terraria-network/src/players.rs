@@ -598,6 +598,10 @@ impl Roster {
         if let Some(world) = self.world.clone() {
             self.spawn_surface_enemy(&world)?;
             self.advance_enemies(&world)?;
+            let housing = world.drain_housing_updates()?;
+            if !housing.is_empty() {
+                self.send(None, housing.freeze());
+            }
         }
         if !self.drops.is_empty()
             && let Some(world) = &self.world
@@ -666,9 +670,7 @@ impl Roster {
                 self.enemy_snapshot(&entry.entities.enemies, &mut roster)?;
                 self.projectile_snapshot(&entry.entities.projectiles, &mut roster)?;
                 if let Some(world) = &self.world {
-                    for resident in &world.residents {
-                        roster.extend_from_slice(&resident.home.encode()?);
-                    }
+                    world.append_housing(&mut roster)?;
                     if let Some(appearance) = &player.character.appearance {
                         roster.extend_from_slice(&world.angler_quest(&appearance.name).encode()?);
                     }
@@ -739,6 +741,19 @@ impl Roster {
                     return Ok(());
                 }
                 match packet {
+                    Packet::NpcHome {
+                        slot: npc,
+                        position,
+                        state,
+                    } => {
+                        if let Some(reply) = self
+                            .world
+                            .as_ref()
+                            .and_then(|world| world.change_home(npc, position, state == 1))
+                        {
+                            self.send(None, reply.encode()?);
+                        }
+                    }
                     Packet::BannerClaim { banner, count } => {
                         self.claim_banner(slot, banner, count)?
                     }
@@ -1364,7 +1379,7 @@ fn soil_under_grass(block: u16) -> Option<u16> {
     }
 }
 
-fn wall_item(wall: u16) -> Option<i16> {
+pub(super) fn wall_item(wall: u16) -> Option<i16> {
     match wall {
         1 => Some(26),
         4 => Some(93),
@@ -1432,6 +1447,7 @@ fn update(frame: &terraria_protocol::Frame, slot: u8) -> Result<Packet, Protocol
             | 52
             | 56
             | 59
+            | 60
             | 69
             | 75
             | 79
@@ -1470,6 +1486,7 @@ fn update(frame: &terraria_protocol::Frame, slot: u8) -> Result<Packet, Protocol
         Packet::ChestUpdate { .. }
         | Packet::RequestChestName { .. }
         | Packet::RequestNpcName(_)
+        | Packet::NpcHome { .. }
         | Packet::RequestChest(_)
         | Packet::QuickStack { .. }
         | Packet::BannerClaim { .. }

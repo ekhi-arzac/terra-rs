@@ -114,10 +114,12 @@ For supported ore transformations, packet 21 updates the existing slot with the 
 | 40 | A player byte and an i16 NPC slot. Slot −1 ends a conversation. The roster uses the sending connection as the player and relays starts with supported residents and ends to the other players. |
 | 54 | Server buff list. An i16 NPC slot precedes up to 20 pairs of u16 buff type and remaining time. A zero u16 type terminates the list. |
 | 56 | The client requests an i16 NPC slot. The server replies with the slot, a .NET name string and the i32 variation. |
-| 60 | An i16 slot, i16 home X and Y in tiles, and a status byte. Server status 1 is homeless and 2 is an assigned house. Status 0 is a housed resident without a room-manager assignment. Player-initiated moves and eviction are pending. |
+| 60 | An i16 slot, i16 tile X and Y, and a status byte. Client status 0 requests assignment using a point inside a room. Client status 1 requests eviction and ignores the coordinates. Server status 1 is homeless and 2 is an assigned house. Status 0 is a housed resident without a room-manager assignment. Server coordinates describe the resident's home tile. |
 | 162 | Empty server acknowledgement. The attacker receives one per decoded strike report, including stale generations. |
 
 Section delivery includes the supported local residents. The full initial resident and buff list precedes the spawn invitation. Housing follows player spawn and precedes the entry acknowledgement.
+
+The roster broadcasts accepted housing assignments and evictions for supported residents. It also broadcasts a new homeless status when a terrain edit invalidates a tracked room. A later entry receives the latest housing status.
 
 The server matches a strike against the active enemy's slot and generation. It acknowledges the attacker, relays an accepted strike to other players and sends updated life in packet 23. The life field uses the width determined by the NPC's maximum life, including for the zero-life removal. Live enemies appear before the spawn invitation and are refreshed before the entry acknowledgement. A death between the two snapshots clears the earlier instance.
 

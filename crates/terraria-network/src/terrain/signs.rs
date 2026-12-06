@@ -346,7 +346,7 @@ impl LoadedWorld {
         for &position in positions {
             edits.signs.remove(position, revision);
         }
-        Self::record_tiles(&mut edits, tiles, Some(bounds));
+        self.record_tiles(&mut edits, tiles, Some(bounds));
     }
 
     fn sign_anchor(&self, [x, y]: [i16; 2], edits: &WorldEdits) -> Option<[i16; 2]> {

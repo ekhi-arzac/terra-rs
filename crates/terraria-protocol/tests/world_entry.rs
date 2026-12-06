@@ -22,6 +22,39 @@ fn recorded(data: &[u8]) -> Packet {
     assert!(input.is_empty());
     Packet::decode(&f).unwrap()
 }
+
+#[test]
+fn npc_housing_validates_slot_status_and_direction() {
+    let payload = [1, 0, 0x44, 8, 229, 0, 2];
+    let assigned = Packet::NpcHome {
+        slot: 1,
+        position: [2116, 229],
+        state: 2,
+    };
+    assert_eq!(assigned.encode().unwrap()[3..], payload);
+    assert_eq!(Packet::decode(&frame(60, &payload)).unwrap(), assigned);
+    assert!(Packet::decode_client(&frame(60, &payload)).is_err());
+    for (offset, bad_value) in [(0, 200), (6, 3)] {
+        let mut malformed = payload;
+        malformed[offset] = bad_value;
+        assert!(Packet::decode(&frame(60, &malformed)).is_err());
+    }
+    for length in 0..payload.len() {
+        assert!(Packet::decode(&frame(60, &payload[..length])).is_err());
+    }
+    for state in 0..=1 {
+        let mut request = payload;
+        request[6] = state;
+        assert_eq!(
+            Packet::decode_client(&frame(60, &request)).unwrap(),
+            Packet::NpcHome {
+                slot: 1,
+                position: [2116, 229],
+                state
+            },
+        );
+    }
+}
 fn movement() -> Movement {
     Movement {
         player: 2,

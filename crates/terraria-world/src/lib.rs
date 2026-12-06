@@ -4,7 +4,7 @@ pub use cavern::WorldRandom;
 mod clock;
 pub use clock::WorldClock;
 mod npcs;
-pub use npcs::{Npc, TownNpc};
+pub use npcs::{Npc, SavedTownHome, TownNpc};
 mod join;
 pub use join::{AnglerState, JoinState};
 mod saving;
@@ -101,6 +101,7 @@ pub struct World {
     npcs: Vec<Npc>,
     shimmered: Vec<i32>,
     non_town_npc_start: usize,
+    town_home_offsets: Vec<npcs::TownHomeOffsets>,
 }
 
 impl World {
@@ -194,6 +195,7 @@ impl World {
             shimmered,
             npcs,
             non_town_start,
+            town_home_offsets,
         } = npcs::read(&data[offsets[4]..offsets[5]])?;
         let entities = sections::entities(&data[offsets[5]..offsets[6]])?;
         let index = bestiary::BESTIARY_SECTION;
@@ -204,6 +206,7 @@ impl World {
             npcs,
             shimmered,
             non_town_npc_start: offsets[4] + non_town_start,
+            town_home_offsets,
             meta,
             flags,
             important,

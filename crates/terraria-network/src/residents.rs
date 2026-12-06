@@ -1,17 +1,17 @@
 //! Saved town residents as they appear before the first simulation tick.
 use std::collections::BTreeMap;
 use terraria_protocol::{NpcLife, NpcSync, Packet};
-use terraria_world::{Tile, World};
+use terraria_world::{SavedTownHome, Tile, World};
 
 pub(super) struct Resident {
     pub sync: NpcSync,
     pub name: Packet,
-    pub home: Packet,
+    pub home: SavedTownHome,
 }
 
 impl Resident {
     pub fn load(world: &World) -> Result<Vec<Self>, terraria_world::Error> {
-        let assigned = world.assigned_town_rooms()?;
+        let assigned: BTreeMap<_, _> = world.town_room_assignments()?.into_iter().collect();
         let mut residents = Vec::new();
         let mut unusable_homes = BTreeMap::new();
         for (index, npc) in world.npcs().iter().enumerate() {
@@ -59,17 +59,10 @@ impl Resident {
                 unusable_homes.insert(town.home, unusable);
                 unusable
             };
-            let state = if town.homeless || unusable {
-                1
-            } else if assigned.contains(&npc.kind) {
-                2
-            } else {
-                0
-            };
-            let home = Packet::NpcHome {
-                slot,
-                position: town.home.map(|c| c as i16),
-                state,
+            let home = SavedTownHome {
+                position: town.home,
+                homeless: town.homeless || unusable,
+                assignment: assigned.get(&npc.kind).copied(),
             };
             residents.push(Self { sync, name, home });
         }

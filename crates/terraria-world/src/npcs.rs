@@ -18,10 +18,23 @@ pub struct TownNpc {
     pub homeless_despawn: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SavedTownHome {
+    pub position: [i32; 2],
+    pub homeless: bool,
+    pub assignment: Option<[i32; 2]>,
+}
+
+pub(crate) struct TownHomeOffsets {
+    pub home: usize,
+    pub despawn: usize,
+}
+
 pub(crate) struct NpcSection {
     pub shimmered: Vec<i32>,
     pub npcs: Vec<Npc>,
     pub non_town_start: usize,
+    pub town_home_offsets: Vec<TownHomeOffsets>,
 }
 
 pub(crate) fn read(bytes: &[u8]) -> Result<NpcSection, Error> {
@@ -33,6 +46,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<NpcSection, Error> {
     let shimmered = (0..count).map(|_| r.i32()).collect::<Result<_, _>>()?;
     let mut npcs = Vec::new();
     let mut non_town_start = 0;
+    let mut town_home_offsets = Vec::new();
     for is_town in [true, false] {
         if !is_town {
             non_town_start = bytes.len() - r.0.len();
@@ -52,16 +66,26 @@ pub(crate) fn read(bytes: &[u8]) -> Result<NpcSection, Error> {
                 return Err(Error::Invalid("saved NPC position"));
             }
             let town = if let Some(name) = name {
+                let home_offset = bytes.len() - r.0.len();
+                let homeless = r.byte()? != 0;
+                let home = r.i32s()?;
+                let variation = if r.byte()? & 1 != 0 {
+                    Some(r.i32()?)
+                } else {
+                    None
+                };
+                let despawn = bytes.len() - r.0.len();
+                let homeless_despawn = r.byte()? != 0;
+                town_home_offsets.push(TownHomeOffsets {
+                    home: home_offset,
+                    despawn,
+                });
                 Some(TownNpc {
                     name,
-                    homeless: r.byte()? != 0,
-                    home: r.i32s()?,
-                    variation: if r.byte()? & 1 != 0 {
-                        Some(r.i32()?)
-                    } else {
-                        None
-                    },
-                    homeless_despawn: r.byte()? != 0,
+                    homeless,
+                    home,
+                    variation,
+                    homeless_despawn,
                 })
             } else {
                 None
@@ -80,22 +104,31 @@ pub(crate) fn read(bytes: &[u8]) -> Result<NpcSection, Error> {
         shimmered,
         npcs,
         non_town_start,
+        town_home_offsets,
     })
 }
 
 impl crate::World {
     /// TownRoomManager keeps one type flag for every serialized (type, x, y) record.
     pub fn assigned_town_rooms(&self) -> Result<std::collections::BTreeSet<i32>, Error> {
+        Ok(self
+            .town_room_assignments()?
+            .into_iter()
+            .map(|(kind, _)| kind)
+            .collect())
+    }
+
+    pub fn town_room_assignments(&self) -> Result<Vec<(i32, [i32; 2])>, Error> {
         let mut r = Reader(&self.data[self.offsets[7]..self.offsets[8]]);
         let count = usize::try_from(r.i32()?).map_err(|_| Error::Invalid("town room count"))?;
         if !r.0.len().is_multiple_of(12) || count != r.0.len() / 12 {
             return Err(Error::Invalid("town room records"));
         }
-        let mut types = std::collections::BTreeSet::new();
-        for _ in 0..count {
-            let [kind, _, _] = r.i32s()?;
-            types.insert(kind);
-        }
-        Ok(types)
+        (0..count)
+            .map(|_| {
+                let [kind, x, y] = r.i32s()?;
+                Ok((kind, [x, y]))
+            })
+            .collect()
     }
 }

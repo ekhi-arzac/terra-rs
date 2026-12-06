@@ -1,5 +1,6 @@
 mod banners;
 mod bestiary;
+mod housing;
 pub(super) mod signs;
 pub(super) mod wiring;
 
@@ -62,6 +63,10 @@ impl TileBounds {
             self.end[axis] = self.end[axis].max(pos[axis]);
         }
     }
+
+    fn contains(self, point: [i16; 2]) -> bool {
+        (0..2).all(|axis| (self.start[axis]..=self.end[axis]).contains(&point[axis]))
+    }
 }
 struct TileEdit {
     revision: u64,
@@ -83,6 +88,7 @@ struct WorldEdits {
     banner_revision: u64,
     bestiary: BestiaryState,
     bestiary_revision: u64,
+    housing: housing::Housing,
     phase_revision: u64,
     content_revision: u64,
     tiles: BTreeMap<[u16; 2], BTreeMap<[i16; 2], TileEdit>>,
@@ -131,6 +137,7 @@ impl LoadedWorld {
         let banners = (edits.banner_revision > checkpoint.revision).then(|| edits.banners.clone());
         let bestiary =
             (edits.bestiary_revision > checkpoint.revision).then(|| edits.bestiary.clone());
+        let town_homes = edits.housing.edits(checkpoint.revision);
         let npcs = edits
             .saved_npc_edits
             .values()
@@ -165,6 +172,7 @@ impl LoadedWorld {
                 non_town_npcs: npcs.as_deref(),
                 banners: banners.as_ref(),
                 bestiary: bestiary.as_ref(),
+                town_homes: town_homes.as_ref(),
             },
         )?;
         base.publish_edits(&updated, path)?;
@@ -181,6 +189,7 @@ impl LoadedWorld {
         let clock = terraria_world::WorldClock::from_world(source.metadata().time, &data);
         let mut join_state = bytes::BytesMut::new();
         let residents = crate::residents::Resident::load(&source)?;
+        let housing = housing::Housing::load(&source, &residents);
         for resident in &residents {
             join_state.extend_from_slice(&Packet::NpcSync(resident.sync).encode()?);
             join_state.extend_from_slice(
@@ -218,6 +227,7 @@ impl LoadedWorld {
                 angler: state.angler,
                 banners: state.banners,
                 bestiary: source.bestiary().clone(),
+                housing,
                 ..Default::default()
             }),
             source,
@@ -369,7 +379,7 @@ impl LoadedWorld {
     }
     pub fn commit_tiles(&self, changes: &[([i16; 2], Tile)], bounds: Option<TileBounds>) {
         let mut edits = self.edits.write().unwrap();
-        Self::record_tiles(&mut edits, changes, bounds);
+        self.record_tiles(&mut edits, changes, bounds);
     }
     pub fn update_liquid(&self, update: LiquidUpdate) -> Option<Packet> {
         let mut edits = self.edits.write().unwrap();
@@ -377,7 +387,7 @@ impl LoadedWorld {
         let liquid = (update.amount != 0).then_some((update.kind, update.amount));
         if tile.liquid != liquid {
             tile.liquid = liquid;
-            Self::record_tiles(&mut edits, &[(update.position, tile)], None);
+            self.record_tiles(&mut edits, &[(update.position, tile)], None);
         } else if liquid.is_some() {
             return None;
         }
@@ -401,10 +411,11 @@ impl LoadedWorld {
         } else {
             edits.containers.remove_empty(origin, rev, action)
         }?;
-        Self::record_tiles(&mut edits, changes, Some(bounds));
+        self.record_tiles(&mut edits, changes, Some(bounds));
         Some(id)
     }
     fn record_tiles(
+        &self,
         edits: &mut WorldEdits,
         changes: &[([i16; 2], Tile)],
         bounds: Option<TileBounds>,
@@ -432,6 +443,7 @@ impl LoadedWorld {
                 },
             );
         }
+        self.revalidate_housing(edits, changes);
     }
 
     pub fn tile_patch(pos: [i16; 2], tile: Tile) -> Result<Bytes, ProtocolError> {
