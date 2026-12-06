@@ -10,6 +10,7 @@ mod quick_stack;
 mod signs;
 mod streaming;
 mod teams;
+mod tree_growth;
 use crate::containers::{ContainerKind, ContainerLayout};
 use crate::doors::{self, Door};
 use crate::drops::Drops;
@@ -181,6 +182,7 @@ pub(super) struct Roster {
     enemies: BTreeMap<u8, enemies::Enemy>,
     loot_random: terraria_world::WorldRandom,
     spawn_random: terraria_world::WorldRandom,
+    plant_random: terraria_world::WorldRandom,
     npc_generations: [u8; MAX_NPCS as usize],
     world: Option<std::sync::Arc<LoadedWorld>>,
     player_count: std::sync::Arc<std::sync::atomic::AtomicU8>,
@@ -204,6 +206,11 @@ impl Roster {
             enemies,
             loot_random,
             spawn_random,
+            plant_random: terraria_world::WorldRandom::new(
+                world
+                    .as_ref()
+                    .map_or(0, |world| world.data.id.rotate_left(13)),
+            ),
             npc_generations: [0; MAX_NPCS as usize],
             world,
             player_count,
@@ -598,6 +605,7 @@ impl Roster {
         if let Some(world) = self.world.clone() {
             self.spawn_surface_enemy(&world)?;
             self.advance_enemies(&world)?;
+            self.advance_tree_growth(&world)?;
             let housing = world.drain_housing_updates()?;
             if !housing.is_empty() {
                 self.send(None, housing.freeze());
@@ -920,6 +928,9 @@ impl Roster {
                         let Some(tile) = world.tile(position) else {
                             return Ok(());
                         };
+                        if action == 1 && value == trees::SAPLING as i16 {
+                            return self.plant_sapling(slot, &world, position, style);
+                        }
                         if action == 1
                             && let Some(station) =
                                 u16::try_from(value).ok().and_then(Station::for_block)
@@ -1070,6 +1081,15 @@ impl Roster {
                             }
                             return Ok(());
                         }
+                        if breaking
+                            && let Some(changes) = trees::sapling_removal(&world, position, tile)
+                        {
+                            if action == 20 {
+                                peer.queue(tile_break_result(position, false)?);
+                            }
+                            self.publish_footprint(&world, &changes)?;
+                            return Ok(());
+                        }
                         if breaking && trees::is_tree(tile) {
                             let harvest = trees::harvest(&world, position, tile);
                             let changes: Vec<_> = harvest
@@ -1092,6 +1112,11 @@ impl Roster {
                                         stack as i16,
                                     )?;
                                     remaining -= stack;
+                                }
+                                if let Some(crown) = harvest.forest_crown
+                                    && self.plant_random.next_below(2) == 0
+                                {
+                                    self.spawn_resource(slot, crown, 27, 1)?;
                                 }
                             }
                             return Ok(());
@@ -1123,6 +1148,15 @@ impl Roster {
                             let mut attached_items = Vec::new();
                             let mut removed_signs = Vec::new();
                             if block.is_none() {
+                                if let Some(y) = position[1].checked_sub(1) {
+                                    let above = [position[0], y];
+                                    if let Some(sapling) = world.tile(above)
+                                        && let Some(cells) =
+                                            trees::sapling_removal(&world, above, sapling)
+                                    {
+                                        edits.extend(cells);
+                                    }
+                                }
                                 for sign in SignLayout::on_support(&world, position) {
                                     if let Some(cells) = sign.removal(&world) {
                                         edits.extend(cells);

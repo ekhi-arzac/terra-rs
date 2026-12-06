@@ -56,6 +56,8 @@ Supported town residents keep their saved NPC slot, position, name and variation
 
 Client housing requests validate a bounded room and choose a standing tile. The terrain owner checks tracked rooms touched by tile edits under the same lock as the edit. The roster sends each changed home to connected players and reads current homes during entry. Checkpoints write the NPC home fields and room-manager assignment alongside any terrain changes that affected the home.
 
+World loading indexes the lower tile of forest saplings during the column scan. Terrain edits keep that index current. The roster samples eligible surface cells and checks saplings overlapping active fertilizer. A growth attempt checks both sapling tiles, support and clearance before publishing the trunk as one terrain edit. Saves retain the result through ordinary tile runs.
+
 Team membership and PvP status belong to the active connection. The roster initializes team from the stock spawn message, includes both values in join snapshots and decides party-chat recipients when it processes the command.
 
 A death report updates the roster's life and PvP death state and releases the player's open chest. A later spawn replaces the prior position, team and spawn record. The local client detects enemy contact. Its pre-hit vitals and hurt report let the roster update the snapshot while waiting for the next vitals upload. Cross-player PvP reports also update snapshot health for supported targets. The roster advances the spawn and hit immunity timers on its simulation tick. Health uploads, item reservation selection, door obstruction checks and joining snapshots read the same player state.

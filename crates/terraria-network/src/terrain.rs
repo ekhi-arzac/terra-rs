@@ -89,6 +89,7 @@ struct WorldEdits {
     bestiary: BestiaryState,
     bestiary_revision: u64,
     housing: housing::Housing,
+    forest_saplings: BTreeSet<[i16; 2]>,
     phase_revision: u64,
     content_revision: u64,
     tiles: BTreeMap<[u16; 2], BTreeMap<[i16; 2], TileEdit>>,
@@ -228,6 +229,7 @@ impl LoadedWorld {
                 banners: state.banners,
                 bestiary: source.bestiary().clone(),
                 housing,
+                forest_saplings: source.forest_saplings().iter().copied().collect(),
                 ..Default::default()
             }),
             source,
@@ -424,6 +426,11 @@ impl LoadedWorld {
         let revision = edits.revision;
         edits.content_revision = revision;
         for &(pos, tile) in changes {
+            if crate::trees::sapling_base(pos, tile) == Some(pos) {
+                edits.forest_saplings.insert(pos);
+            } else {
+                edits.forest_saplings.remove(&pos);
+            }
             let section = edits.tiles.entry(Self::section_at(pos)).or_default();
             // Wall changes can preserve a recently placed station's block and frame.
             let footprint = bounds.or_else(|| {
@@ -444,6 +451,55 @@ impl LoadedWorld {
             );
         }
         self.revalidate_housing(edits, changes);
+    }
+
+    pub(super) fn sample_forest_growth(
+        &self,
+        random: &mut terraria_world::WorldRandom,
+    ) -> Vec<[i16; 2]> {
+        let edits = self.edits.read().unwrap();
+        if edits.forest_saplings.is_empty() || self.data.progression[7] & 0x18 != 0 {
+            return Vec::new();
+        }
+        let [width, height] = self.data.size;
+        let surface = (self.surface() as i16).saturating_sub(1);
+        if width <= 20 || surface <= 10 {
+            return Vec::new();
+        }
+        let density = if self.data.rain > 0. {
+            0.000045
+        } else {
+            0.00003
+        };
+        let attempts = (f64::from(width) * f64::from(height) * density).ceil() as usize;
+        let mut growth = Vec::new();
+        for _ in 0..attempts {
+            let x = 10 + random.next_below((width - 20) as u16) as i16;
+            let y = 10 + random.next_below((surface - 10) as u16) as i16;
+            if let Some(base) = [[x, y], [x, y + 1]]
+                .into_iter()
+                .find(|pos| edits.forest_saplings.contains(pos))
+                && random.next_below(20) == 0
+            {
+                growth.push(base);
+            }
+        }
+        growth
+    }
+
+    pub(super) fn fertilizer_targets(&self, position: [f32; 2], targets: &mut BTreeSet<[i16; 2]>) {
+        const SIZE: f32 = 64.;
+        let [left, top] = position.map(|px| (px / 16.).floor() as i16);
+        let [right, bottom] = position.map(|px| ((px + SIZE) / 16.).ceil() as i16);
+        targets.extend(
+            self.edits
+                .read()
+                .unwrap()
+                .forest_saplings
+                .range([left, i16::MIN]..[right, i16::MIN])
+                .copied()
+                .filter(|&[_, y]| (top..=bottom).contains(&y)),
+        );
     }
 
     pub fn tile_patch(pos: [i16; 2], tile: Tile) -> Result<Bytes, ProtocolError> {
@@ -824,6 +880,51 @@ fn initial_sections(data: &WorldData, personal: [i32; 2], team: u8) -> Vec<[u16;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_surface_sample_can_grow_a_sapling_indexed_from_disk() -> Result<(), Error> {
+        let source = World::parse(include_bytes!("../../../docs/fixtures/entry-326.wld").to_vec())?;
+        let width = source.metadata().width as u16;
+        let surface = source.metadata().surface as u16 - 1;
+        let (mut random, base) = (0..100)
+            .find_map(|seed| {
+                let mut sample = terraria_world::WorldRandom::new(seed);
+                let x = 10 + sample.next_below(width - 20) as i16;
+                let y = 10 + sample.next_below(surface - 10) as i16;
+                // Select a deterministic sample of the upper tile of a valid sapling.
+                (y > 30 && sample.next_below(20) == 0)
+                    .then(|| (terraria_world::WorldRandom::new(seed), [x, y + 1]))
+            })
+            .unwrap();
+        let [x, y] = base;
+        let mut tiles = BTreeMap::new();
+        for column in x - 2..=x + 2 {
+            for row in y - 20..=y + 1 {
+                let tile = match [column, row] {
+                    [_, row] if row == y + 1 => Tile {
+                        block: Some(2),
+                        ..Default::default()
+                    },
+                    [column, row] if column == x && row >= y - 1 => Tile {
+                        block: Some(crate::trees::SAPLING),
+                        frame: Some((0, (row - y + 1) * 18)),
+                        ..Default::default()
+                    },
+                    _ => Tile::default(),
+                };
+                tiles.insert([column, row], tile);
+            }
+        }
+        let saved = source.with_edits(&tiles, &BTreeMap::new())?;
+        assert!(saved.forest_saplings().contains(&base));
+        let world = LoadedWorld::new(saved)?;
+        assert!(world.sample_forest_growth(&mut random).contains(&base));
+        let tree = crate::trees::mature(&world, base, &mut random).unwrap();
+        world.commit_tiles(&tree, None);
+        assert_eq!(world.tile(base).unwrap().block, Some(5));
+        assert!(world.edits.read().unwrap().forest_saplings.is_empty());
+        Ok(())
+    }
 
     #[test]
     fn saved_npc_removal_uses_original_slots_across_checkpoints() -> Result<(), Error> {

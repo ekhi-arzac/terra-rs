@@ -14,7 +14,7 @@ fn snapshot_on_entry(kind: i16) -> bool {
     )
 }
 
-fn removal(shot: ProjectileSync) -> Packet {
+pub(super) fn removal(shot: ProjectileSync) -> Packet {
     Packet::ProjectileRemove(ProjectileRemove {
         key: shot.key,
         position: shot.position,
@@ -25,16 +25,24 @@ impl Roster {
     pub(super) fn update_projectile(
         &mut self,
         slot: u8,
-        shot: ProjectileSync,
+        mut shot: ProjectileSync,
     ) -> Result<(), Error> {
         if shot.key.spawner != slot
-            || !(matches!(shot.kind, 1 | 14) || snapshot_on_entry(shot.kind))
+            || !(matches!(shot.kind, 1 | 14 | crate::trees::FERTILIZER)
+                || snapshot_on_entry(shot.kind))
         {
             return Ok(());
         }
         let index = (slot, shot.key.index);
         if self.projectiles.len() >= MAX_PROJECTILES && !self.projectiles.contains_key(&index) {
             return Ok(());
+        }
+        if shot.kind == crate::trees::FERTILIZER {
+            shot.ai[0] = self
+                .projectiles
+                .get(&index)
+                .filter(|prior| prior.key == shot.key && prior.kind == shot.kind)
+                .and_then(|prior| prior.ai[0]);
         }
         let bytes = Packet::ProjectileSync(shot).encode()?;
         if let Some(prior) = self.projectiles.insert(index, shot)

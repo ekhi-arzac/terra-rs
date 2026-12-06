@@ -84,7 +84,7 @@ During play, packet 13 supplies the position for automatic terrain delivery. The
 
 | ID | Wire fields and supported behavior |
 | --- | --- |
-| 17 | Action byte, two i16 tile coordinates, i16 value, style byte. Actions 0, 1, 2, 3, 4 and 20 cover block break, block place, wall break, wall place, no-drop break and break-result confirmation. Supported edits publish the committed tile state using packet 20. A tree cut sends one patch per affected section and a separate wood drop. |
+| 17 | Action byte, two i16 tile coordinates, i16 value, style byte. Actions 0, 1, 2, 3, 4 and 20 cover block break, block place, wall break, wall place, no-drop break and break-result confirmation. Acorn placement uses action 1, tile type 20, and the lower sapling coordinate. Supported edits publish the committed tile state using packet 20. A tree cut sends one patch per affected section and a separate wood drop. |
 | 19 | Door action byte, two i16 tile coordinates and direction byte (zero for left, nonzero for right). Action 0 opens a hinged door and action 1 closes it. Rust sends the committed tiles to subscribed players in packet 20. |
 | 79 | Object placement with two i16 anchor coordinates, i16 tile type, i16 style, u8 alternate, i8 random variation, and bool facing right. Hinged doors use alternate 0, 1 or 2 for the three anchor rows. Early crafting stations also accept packet 17 action 1. Successful placements and breaks publish the entire footprint in a single packet 20, including across section boundaries. |
 | 20 | Active tile patch with two i16 origin coordinates, u8 width, u8 height and a reason byte. Columns contain uncompressed tile state with three flag bytes and optional paint, block, frame, wall and liquid fields. The server uses this to publish committed edits, correct rejected predictions and catch up joining clients. |
@@ -171,6 +171,8 @@ The local client detects NPC contact and sends pre-hit life in packet 16 before 
 Packets 27 and 29 start with a little-endian u32 key. Bits 0–7 are the spawning player, bits 8–17 are the local slot, and bits 18–31 are the generation. Rust relays only keys belonging to the sending socket. Packet 29 appends two f32 coordinates.
 
 Packet 27 appends two f32 position components, two f32 velocity components, an i16 type and a flag byte. Bit 2 selects an extra flag byte. The optional fields are two f32 AI values (bits 0–1), u16 banner (bit 3), i16 damage (bit 4), f32 knockback (bit 5), i16 original damage (bit 6), and a third f32 AI value (extra byte bit 0). Rust relays wooden arrows, bullets, grappling hooks and fishing bobbers. Entry sends the supported network-important projectiles before packet 49 and all supported active player-owned projectiles between the spawn request and packet 129. If an early projectile is removed or its generation changes during entry, packet 29 clears the earlier instance before the second snapshot. The 1,000-slot roster allows updates to existing slots when full and keeps projectile state for the session.
+
+Fertilizer uses projectile type 1019 and affects saplings overlapping its 64-pixel square. The server advances its velocity and lifetime and publishes a grown trunk in packet 20. Natural growth uses the same terrain patch path.
 
 ## Sign text
 
