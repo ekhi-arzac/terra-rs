@@ -223,6 +223,10 @@ The same three-player `terraria-testkit respawn ADDR` scenario passed on Rust an
 
 The three-player `terraria-testkit hurt ADDR` probe passed against the installed official 1.4.6.1 server and Rust. Both relay environmental hurt, suppress cross-player hits before both players opt in, and relay enabled hits to the victim and observers. A late joiner sees 100 life during spawn protection, 87 after two immediate 13-damage reports, and 91 after the victim uploads its vitals. The probe uses an unarmored player in a classic world. Rust binds cross-player hit attribution to the sending socket and applies the interim health calculation to unmounted targets with no functional armor, accessories or buffs outside Journey worlds. Other targets supply updated health through their vitals reports.
 
+The three-player `terraria-testkit npc-contact ADDR` probe passed on Rust and Terraria 1.4.6.2. It uses the Classic world from `terraria-testkit npc-combat-fixture NEW_DIR` and reproduces the local client's pre-hit vitals and NPC-attributed hurt sequence with an unarmored character near a Blue Slime. Two 7-damage reports reduce the late-entry snapshot from 100 to 86. A subsequent health upload of 96 reaches an active observer, and a lethal hit leaves zero life in the next snapshot. The death report delivers the localized slime name to the victim and observer. After respawn a late entrant sees 100 life.
+
+The probe exercises multiplayer reports through headless clients. Stock clients perform collision detection and local immunity. Rust's interim health calculation covers unmounted players with empty functional equipment slots and no buffs outside Journey worlds. Slime death announcements use a fixed stock phrase with the localized name of a live Blue, Green or Rainbow Slime. Broader NPC attribution and damage modifiers remain open.
+
 ## World-loaded enemy combat
 
 The three-client `terraria-testkit npc-combat ADDR` probe matched Terraria 1.4.6.1 for Blue and Rainbow Slimes loaded from a classic fixture. Both servers acknowledged stale-generation strikes without relaying them. After critical hits from the first player, a late entrant saw 11 of 25 and 306 of 400 life. The second player defeated both enemies, and all three connected clients saw their removal. A fresh entrant saw neither enemy. The Rust checkpoint reloaded with both defeated records removed and the town residents intact.
@@ -247,7 +251,7 @@ The three-client `terraria-testkit surface-spawns ADDR` probe passed on Rust and
 
 Run the probe on separate `surface-spawns.wld` copies created by `terraria-testkit surface-spawn-fixture NEW_DIR`. The comparison checks the spawn band, species, life and shared state. Exact spawn timing and species distributions, indoor and wet environments, other biomes, night, events, and Hardmode spawns remain open.
 
-On the same fixture, `terraria-testkit surface-hops ADDR` verified a daytime slime hopping toward its original target, appearing in motion to a late entrant, then changing direction toward a nearer player after taking a hit. Both servers also passed the shared fight and loot checks. The native regression checks the two short hops, the higher third hop, and the change of target. The probe covers dry, open terrain. Contact damage, liquid behavior and precise trajectories over complex terrain remain open.
+On the same fixture, `terraria-testkit surface-hops ADDR` verified a daytime slime hopping toward its original target, appearing in motion to a late entrant, then changing direction toward a nearer player after taking a hit. Both servers also passed the shared fight and loot checks. The native regression checks the two short hops, the higher third hop, and the change of target. The probe covers dry, open terrain. Liquid behavior and precise trajectories over complex terrain remain open.
 
 ## Client projectile messages
 

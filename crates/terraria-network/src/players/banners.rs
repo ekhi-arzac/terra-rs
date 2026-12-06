@@ -10,22 +10,23 @@ impl Roster {
         player: u8,
         npc: i16,
         saved_slot: Option<u8>,
+        name: &str,
     ) -> Result<(), Error> {
-        let identity = match npc {
-            -3 => Some((119, "NPCName.GreenSlime")),
-            1 => Some((69, "NPCName.BlueSlime")),
-            244 => Some((157, "NPCName.RainbowSlime")),
+        let banner = match npc {
+            -3 => Some(119),
+            1 => Some(69),
+            244 => Some(157),
             _ => None,
         };
         let Some(world) = &self.world else {
             return Ok(());
         };
-        let progress = world.record_enemy_kill(saved_slot, identity.map(|(banner, _)| banner), npc);
+        let progress = world.record_enemy_kill(saved_slot, banner, npc);
         let mut batch = BytesMut::new();
         if let Some(update) = progress.bestiary {
             batch.extend_from_slice(&Packet::Bestiary(update).encode()?);
         }
-        let (Some((banner, name)), Some((count, claim_count))) = (identity, progress.banner) else {
+        let (Some(banner), Some((count, claim_count))) = (banner, progress.banner) else {
             if !batch.is_empty() {
                 self.send(None, batch.freeze());
             }

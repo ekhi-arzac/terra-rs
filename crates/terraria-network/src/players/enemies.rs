@@ -26,6 +26,7 @@ enum Origin {
 }
 
 struct Stats {
+    name: &'static str,
     size: [f32; 2],
     defense: i32,
     maximum: i32,
@@ -36,18 +37,21 @@ impl Enemy {
     fn stats(kind: i32) -> Option<Stats> {
         Some(match kind {
             1 => Stats {
+                name: "NPCName.BlueSlime",
                 size: [24., 18.],
                 maximum: 25,
                 defense: 2,
                 knockback: 1.,
             },
             -3 => Stats {
+                name: "NPCName.GreenSlime",
                 size: [21., 16.],
                 maximum: 14,
                 defense: 0,
                 knockback: 1.2,
             },
             244 => Stats {
+                name: "NPCName.RainbowSlime",
                 size: [60., 42.],
                 maximum: 400,
                 defense: 26,
@@ -467,8 +471,9 @@ impl Roster {
         if enemy.life == 0 {
             let saved_slot = matches!(enemy.origin, Origin::Saved).then_some(strike.slot);
             let loot = enemy.loot(&mut self.loot_random);
+            let name = enemy.stats.name;
             self.enemies.remove(&strike.slot);
-            self.record_enemy_kill(player, state.kind, saved_slot)?;
+            self.record_enemy_kill(player, state.kind, saved_slot, name)?;
             for drop in loot {
                 self.spawn_drop(player, drop)?;
             }
@@ -480,6 +485,12 @@ impl Roster {
 
     pub(super) fn entry_enemies(&self) -> Vec<NpcSync> {
         self.enemies.values().map(Enemy::snapshot).collect()
+    }
+
+    pub(super) fn enemy_name(&self, slot: i16) -> Option<&'static str> {
+        self.enemies
+            .get(&u8::try_from(slot).ok()?)
+            .map(|enemy| enemy.stats.name)
     }
 
     pub(super) fn enemy_snapshot(

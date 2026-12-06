@@ -1,4 +1,4 @@
-//! Keep the roster health current between a remote hit and the victim's upload.
+//! Keep the roster health current between hurt reports and the victim's upload.
 use super::{Player, Roster};
 use terraria_protocol::{Error, Packet, PlayerHurt};
 
@@ -13,7 +13,7 @@ pub(super) fn spawn_protection(context: u8, pvp_death: bool) -> [u16; 7] {
 }
 
 impl Player {
-    fn project_pvp_life(&mut self, hurt: &PlayerHurt) {
+    fn project_hurt_life(&mut self, hurt: &PlayerHurt) {
         // An equipped or buffed player can apply modifiers the roster does not have.
         if self.dead
             || !self.character.buffs.is_empty()
@@ -28,10 +28,13 @@ impl Player {
             return;
         };
         let cooldown = &mut self.hurt_cooldowns[(hurt.immunity_slot + 1) as usize];
-        if life.current > 0 && *cooldown == 0 {
+        if life.current > 0 && (!hurt.pvp || *cooldown == 0) {
             life.current = life.current.saturating_sub(hurt.damage).max(0);
-            // The unmodified PvP recipient uses eight fixed-step immunity ticks.
-            *cooldown = 8;
+            *cooldown = match (hurt.pvp, hurt.damage) {
+                (true, _) => 8,
+                (false, 1) => 20,
+                (false, _) => 40,
+            };
         }
     }
 }
@@ -51,16 +54,17 @@ impl Roster {
             }
             hurt.reason.player = Some(i16::from(sender));
             hurt.pvp = true;
-            if self
+        }
+        // The local client sends its pre-hit life before non-PvP hurt reports.
+        // It has already applied its immunity check, so the roster applies each report.
+        if (!hurt.pvp || hurt.player != sender)
+            && self
                 .world
                 .as_ref()
                 .is_some_and(|world| world.data.game_mode != 3)
-            {
-                target.project_pvp_life(&hurt);
-            }
+        {
+            target.project_hurt_life(&hurt);
         }
-        // The victim runs its own hurt handler and sends the confirmed vitals.
-        // A self-report can arrive after that upload, so it just reaches the peers.
         self.send(Some(sender), Packet::PlayerHurt(hurt).encode()?);
         Ok(())
     }

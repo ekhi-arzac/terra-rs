@@ -3,9 +3,29 @@ use terraria_protocol::{
     DeathReason, Error, Movement, NetworkText, Packet, PlayerDeath, Spawn, Vitals,
 };
 
-fn announcement(reason: &DeathReason, name: &str, world: &str) -> NetworkText {
+fn announcement(
+    reason: &DeathReason,
+    name: &str,
+    world: &str,
+    npc_name: Option<&str>,
+) -> NetworkText {
     if let Some(text) = &reason.custom {
         return NetworkText::Literal(text.clone());
+    }
+    if let Some(npc_name) = npc_name {
+        return NetworkText::Key(
+            "DeathSource.NPC".into(),
+            vec![
+                NetworkText::Key(
+                    "DeathTextGeneric.Disc".into(),
+                    vec![
+                        NetworkText::Literal(name.to_owned()),
+                        NetworkText::Literal(world.to_owned()),
+                    ],
+                ),
+                NetworkText::key(npc_name),
+            ],
+        );
     }
     let key = match reason.other {
         Some(0) => "Fell_1",
@@ -42,6 +62,11 @@ fn announcement(reason: &DeathReason, name: &str, world: &str) -> NetworkText {
 impl Roster {
     pub(super) fn player_death(&mut self, death: PlayerDeath) -> Result<(), Error> {
         let slot = death.player;
+        let npc_name = death
+            .reason
+            .npc
+            .filter(|_| death.reason.player.is_none())
+            .and_then(|npc| self.enemy_name(npc));
         let Some(peer) = self.peers.get_mut(&slot) else {
             return Ok(());
         };
@@ -53,7 +78,7 @@ impl Roster {
                 .ok_or(Error::Invalid("missing player appearance"))?
                 .name;
             let world = self.world.as_ref().map_or("", |w| w.data.name.as_str());
-            let text = announcement(&death.reason, name, world);
+            let text = announcement(&death.reason, name, world, npc_name);
             peer.dead = true;
             peer.pvp_death = death.pvp;
             let life = peer.character.life.get_or_insert(Vitals {
