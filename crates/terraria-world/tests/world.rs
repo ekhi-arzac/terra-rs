@@ -60,12 +60,16 @@ fn fixture() -> Vec<u8> {
     data.extend(2i32.to_le_bytes());
     for i in 4..10 {
         section(&mut data, i);
-        if i == 4 {
-            data.extend([0; 6]);
-        } else if i == 5 {
-            data.extend(0i32.to_le_bytes());
-        } else {
-            data.extend([0xaa, i as u8]);
+        match i {
+            4 => data.extend([0; 6]),
+            5 => data.extend(0i32.to_le_bytes()),
+            8 => {
+                data.extend(1i32.to_le_bytes());
+                data.extend(b"\x09BlueSlime");
+                data.extend(127i32.to_le_bytes());
+                data.extend([0; 8]);
+            }
+            _ => data.extend([0xaa, i as u8]),
         }
     }
     section(&mut data, 10);
@@ -117,6 +121,7 @@ fn indexes_tiles_containers_and_flags() {
         ("C", 2, 1, 42, 259, 3)
     );
     assert_eq!(world.signs()[0].text, "Hi");
+    assert_eq!(world.bestiary().kills["BlueSlime"], 127);
 }
 
 #[test]
@@ -159,6 +164,8 @@ fn corrupt_headers_sections_and_runs_are_rejected() {
     mutate(offset(&original, 2), &[255, 255]);
     mutate(offset(&original, 2) + 12, &(i32::MAX).to_le_bytes()); // capacity
     mutate(offset(&original, 3), &[1, 127]); // excessive sign count
+    mutate(offset(&original, 8), &(-1i32).to_le_bytes()); // negative bestiary count
+    mutate(offset(&original, 8) + 4, &[127]); // truncated bestiary ID
     mutate(original.len() - 4, &[76]); // footer world ID
     assert!(matches!(
         World::parse(vec![1, 0, 0, 0]),

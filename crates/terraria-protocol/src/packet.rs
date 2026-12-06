@@ -249,6 +249,7 @@ pub enum Packet {
         color: [u8; 3],
     },
     BannerState(Box<crate::BannerState>),
+    Bestiary(crate::BestiaryUpdate),
     BannerKills {
         banner: i16,
         count: i32,
@@ -349,7 +350,8 @@ impl Packet {
             Self::PlayerTeam { .. } => 45,
             Self::PlayerPvp { .. } => 30,
             Self::ChatCommand { .. } | Self::ChatMessage { .. } => 82,
-            Self::BannerState(_)
+            Self::Bestiary(_)
+            | Self::BannerState(_)
             | Self::BannerKills { .. }
             | Self::BannerClaimCount { .. }
             | Self::BannerClaim { .. }
@@ -671,6 +673,9 @@ impl Packet {
                     color: r.take()?,
                 },
                 (crate::BANNER_MODULE, _) => crate::banners::read_packet(&mut r, from_client)?,
+                (crate::BESTIARY_MODULE, false) => {
+                    Self::Bestiary(crate::BestiaryUpdate::read(&mut r)?)
+                }
                 _ => return Err(Error::Invalid("unsupported net module")),
             },
             101 => Self::TowerShields(r.i16s::<4>()?.map(|v| v as u16)),
@@ -958,6 +963,7 @@ impl Packet {
             }
             Self::LiquidUpdate(update) => update.write(&mut out),
             Self::LiquidBatch(changes) => crate::liquid::write_batch(&mut out, changes)?,
+            Self::Bestiary(update) => update.write(&mut out)?,
             Self::BannerState(s) => {
                 out.put_u16_le(crate::BANNER_MODULE);
                 s.write(&mut out);

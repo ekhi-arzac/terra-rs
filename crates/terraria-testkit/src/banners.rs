@@ -2,7 +2,9 @@
 use super::{Result, npc_combat, peers::observe};
 use std::{collections::BTreeMap, net::SocketAddr, path::Path};
 use terraria_network::{read_frame, write_packet};
-use terraria_protocol::{BannerState, NetworkText, NpcStrike, Packet};
+use terraria_protocol::{
+    BESTIARY_MODULE, BannerState, BestiaryUpdate, NetworkText, NpcStrike, Packet,
+};
 use terraria_world::{SavedWorldChanges, World};
 use tokio::net::TcpStream;
 
@@ -12,6 +14,8 @@ const RAINBOW: i16 = 157;
 fn fixture() -> Result<World> {
     let world = npc_combat::fixture()?;
     let mut banners = world.join_state()?.banners;
+    let mut bestiary = world.bestiary().clone();
+    bestiary.kills.insert("BlueSlime".into(), 127);
     for banner in [BLUE, RAINBOW] {
         banners.kills[banner as usize] = 49;
         banners.claimable[banner as usize] = 0;
@@ -22,6 +26,7 @@ fn fixture() -> Result<World> {
         &BTreeMap::new(),
         SavedWorldChanges {
             banners: Some(&banners),
+            bestiary: Some(&bestiary),
             ..Default::default()
         },
     )?)
@@ -56,10 +61,16 @@ fn check_state(state: &BannerState, blue: u16) -> Result<()> {
 
 pub(super) fn check_save(path: &Path) -> Result<()> {
     let world = World::load(path)?;
-    check_state(&world.join_state()?.banners, 0)
+    check_state(&world.join_state()?.banners, 0)?;
+    for (name, count) in [("BlueSlime", 128), ("RainbowSlime", 1)] {
+        if world.bestiary().kills.get(name) != Some(&count) {
+            return Err(format!("saved bestiary lacks {count} kills for {name}").into());
+        }
+    }
+    Ok(())
 }
 
-async fn next_banner(socket: &mut TcpStream, include_chat: bool) -> Result<Packet> {
+async fn next_progress(socket: &mut TcpStream, include_milestones: bool) -> Result<Packet> {
     loop {
         let frame = read_frame(socket)
             .await?
@@ -69,21 +80,29 @@ async fn next_banner(socket: &mut TcpStream, include_chat: bool) -> Result<Packe
         }
         if frame.id == 82
             && (frame.payload.starts_with(&[11, 0])
-                || (include_chat && frame.payload.starts_with(&[1, 0])))
+                || (include_milestones
+                    && (frame.payload.starts_with(&[1, 0])
+                        || frame.payload.starts_with(&BESTIARY_MODULE.to_le_bytes()))))
         {
             return Ok(Packet::decode(&frame)?);
         }
     }
 }
 
-async fn see_milestone(socket: &mut TcpStream, banner: i16, name_key: &str) -> Result<()> {
+async fn see_milestone(
+    socket: &mut TcpStream,
+    banner: i16,
+    name_key: &str,
+    bestiary: Packet,
+) -> Result<()> {
     let kills = Packet::BannerKills { banner, count: 50 };
     let claims = Packet::BannerClaimCount { banner, count: 1 };
-    let (mut tally, mut available, mut announcement) = (false, false, false);
-    while !tally || !available || !announcement {
-        let packet = next_banner(socket, true).await?;
+    let (mut tally, mut available, mut announcement, mut recorded) = (false, false, false, false);
+    while !tally || !available || !announcement || !recorded {
+        let packet = next_progress(socket, true).await?;
         tally |= packet == kills;
         available |= packet == claims;
+        recorded |= packet == bestiary;
         if let Packet::ChatMessage {
             text: NetworkText::Key(key, args),
             color,
@@ -110,7 +129,7 @@ async fn see_milestone(socket: &mut TcpStream, banner: i16, name_key: &str) -> R
 async fn claim_result(socket: &mut TcpStream) -> Result<u16> {
     let (mut resolved, mut paid, mut shared) = (0, 0, false);
     while resolved < 2 || !shared {
-        match next_banner(socket, false).await? {
+        match next_progress(socket, false).await? {
             Packet::BannerClaimCount {
                 banner: BLUE,
                 count: 0,
@@ -136,11 +155,17 @@ pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<()> 
     let mut initial = Vec::new();
     let (mut first, _) = npc_combat::join(addr, password, &mut initial).await?;
     let (mut second, _) = npc_combat::join(addr, password, &mut Vec::new()).await?;
-    for (kind, banner, npc_name) in [
-        (1, BLUE, "NPCName.BlueSlime"),
-        (244, RAINBOW, "NPCName.RainbowSlime"),
+    if !initial.contains(&Packet::Bestiary(BestiaryUpdate::Kills {
+        npc: 1,
+        count: 127,
+    })) {
+        return Err("loaded Blue Slime bestiary count was absent during entry".into());
+    }
+    for (kind, banner, npc_name, count) in [
+        (1, BLUE, "NPCName.BlueSlime", 128),
+        (244, RAINBOW, "NPCName.RainbowSlime", 1),
     ] {
-        let npc = npc_combat::last_npc(&initial, kind).ok_or("missing saved slime")?;
+        let npc = npc_combat::last_npc(&initial, i32::from(kind)).ok_or("missing saved slime")?;
         let hit = Packet::NpcStrike(NpcStrike {
             slot: npc.slot,
             generation: npc.generation,
@@ -151,12 +176,18 @@ pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<()> 
         });
         write_packet(&mut first, &hit).await?;
         observe(&mut first, &Packet::NpcDamageAck).await?;
-        see_milestone(&mut first, banner, npc_name).await?;
-        see_milestone(&mut second, banner, npc_name).await?;
+        let progress = Packet::Bestiary(BestiaryUpdate::Kills { npc: kind, count });
+        see_milestone(&mut first, banner, npc_name, progress.clone()).await?;
+        see_milestone(&mut second, banner, npc_name, progress).await?;
     }
     let mut snapshot = Vec::new();
     let (mut late, _) = npc_combat::join(addr, password, &mut snapshot).await?;
     check_state(banner_snapshot(&snapshot)?, 1)?;
+    for (npc, count) in [(1, 128), (244, 1)] {
+        if !snapshot.contains(&Packet::Bestiary(BestiaryUpdate::Kills { npc, count })) {
+            return Err(format!("late entry missed bestiary count for NPC {npc}").into());
+        }
+    }
 
     let request = Packet::BannerClaim {
         banner: BLUE,
@@ -172,7 +203,7 @@ pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<()> 
         return Err("the players claimed the same shared banner".into());
     }
     loop {
-        if next_banner(&mut late, false).await?
+        if next_progress(&mut late, false).await?
             == (Packet::BannerClaimCount {
                 banner: BLUE,
                 count: 0,
@@ -186,7 +217,7 @@ pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<()> 
     let (_later, _) = npc_combat::join(addr, password, &mut snapshot).await?;
     check_state(banner_snapshot(&snapshot)?, 0)?;
     println!(
-        "Verified the two 50-kill milestones, their announcements and a single grant across competing banner claims."
+        "Verified shared bestiary counts, both 50-kill banner milestones and a single grant across competing claims."
     );
     Ok(())
 }

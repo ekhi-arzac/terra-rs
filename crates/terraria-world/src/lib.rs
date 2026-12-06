@@ -9,6 +9,8 @@ mod join;
 pub use join::{AnglerState, JoinState};
 mod saving;
 pub use saving::{ChestStack, SavedWorldChanges};
+mod bestiary;
+pub use bestiary::BestiaryState;
 mod sections;
 use terraria_binary::tiles;
 pub use terraria_binary::tiles::{Liquid, Tile};
@@ -94,6 +96,7 @@ pub struct World {
     has_dungeon: bool,
     chests: Vec<Chest>,
     signs: Vec<Sign>,
+    bestiary: BestiaryState,
     entities: Vec<TileEntity>,
     npcs: Vec<Npc>,
     shimmered: Vec<i32>,
@@ -193,6 +196,8 @@ impl World {
             non_town_start,
         } = npcs::read(&data[offsets[4]..offsets[5]])?;
         let entities = sections::entities(&data[offsets[5]..offsets[6]])?;
+        let index = bestiary::BESTIARY_SECTION;
+        let bestiary = BestiaryState::read(&data[offsets[index]..offsets[index + 1]])?;
         Ok(Self {
             data,
             entities,
@@ -209,6 +214,7 @@ impl World {
             has_dungeon,
             chests,
             signs,
+            bestiary,
         })
     }
 
@@ -226,6 +232,10 @@ impl World {
     }
     pub fn signs(&self) -> &[Sign] {
         &self.signs
+    }
+
+    pub fn bestiary(&self) -> &BestiaryState {
+        &self.bestiary
     }
 
     pub fn tile(&self, x: u32, y: u32) -> Result<Tile, Error> {

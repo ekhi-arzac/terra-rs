@@ -1,4 +1,5 @@
 use super::{AnglerState, Chest, Error, Npc, SECTION_COUNT, Sign, Tile, World, WorldClock};
+use crate::{BestiaryState, bestiary::BESTIARY_SECTION};
 use bytes::{BufMut, BytesMut};
 use std::{
     collections::BTreeMap,
@@ -21,6 +22,7 @@ pub struct SavedWorldChanges<'a> {
     pub angler: Option<&'a AnglerState>,
     pub non_town_npcs: Option<&'a [Npc]>,
     pub banners: Option<&'a terraria_protocol::BannerState>,
+    pub bestiary: Option<&'a BestiaryState>,
 }
 
 impl World {
@@ -170,14 +172,18 @@ impl World {
         let mut offsets = self.offsets;
         offsets[1] = out.len();
         if blocks.is_empty() && slots.is_empty() && names.is_empty() && containers.is_empty() {
-            if signs.is_empty() && state.non_town_npcs.is_none() && offsets[1] == self.offsets[1] {
+            if signs.is_empty()
+                && state.non_town_npcs.is_none()
+                && state.bestiary.is_none()
+                && offsets[1] == self.offsets[1]
+            {
                 out.extend_from_slice(&self.data[self.offsets[1]..]);
                 return self.validate_revision(out);
             }
             out.extend_from_slice(&self.data[self.offsets[1]..self.offsets[2]]);
             offsets[2] = out.len();
             out.extend_from_slice(&self.data[self.offsets[2]..self.offsets[3]]);
-            return self.finish_sections(out, offsets, signs, state.non_town_npcs);
+            return self.finish_sections(out, offsets, signs, &state);
         }
         for (x, column) in self.columns.windows(2).enumerate() {
             let raw = &self.data[column[0]..column[1]];
@@ -301,7 +307,7 @@ impl World {
         if written != slots.len() {
             return Err(Error::Invalid("save chest slot"));
         }
-        self.finish_sections(out, offsets, signs, state.non_town_npcs)
+        self.finish_sections(out, offsets, signs, &state)
     }
 
     fn write_header(
@@ -375,7 +381,7 @@ impl World {
         mut out: BytesMut,
         mut offsets: [usize; SECTION_COUNT + 1],
         signs: &BTreeMap<(i32, i32), Option<Sign>>,
-        non_town_npcs: Option<&[Npc]>,
+        state: &SavedWorldChanges<'_>,
     ) -> Result<World, Error> {
         offsets[3] = out.len();
         if signs.is_empty() {
@@ -384,16 +390,21 @@ impl World {
             self.write_signs(&mut out, signs)?;
         }
         offsets[4] = out.len();
-        if let Some(npcs) = non_town_npcs {
+        if let Some(npcs) = state.non_town_npcs {
             self.write_non_town_npcs(&mut out, npcs)?;
         } else {
             out.extend_from_slice(&self.data[self.offsets[4]..self.offsets[5]]);
         }
-        let tail_start = out.len();
         for (i, offset) in offsets.iter_mut().enumerate().take(SECTION_COUNT).skip(5) {
-            *offset = tail_start + (self.offsets[i] - self.offsets[5]);
+            *offset = out.len();
+            if i == BESTIARY_SECTION
+                && let Some(bestiary) = state.bestiary
+            {
+                bestiary.write(&mut out)?;
+            } else {
+                out.extend_from_slice(&self.data[self.offsets[i]..self.offsets[i + 1]]);
+            }
         }
-        out.extend_from_slice(&self.data[self.offsets[5]..]);
         for (field, &offset) in out[26..26 + 4 * SECTION_COUNT]
             .as_chunks_mut::<4>()
             .0

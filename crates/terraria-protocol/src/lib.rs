@@ -3,6 +3,8 @@ mod death;
 pub use death::{DeathReason, PlayerDeath, PlayerHurt};
 mod banners;
 pub use banners::{BANNER_MODULE, BANNER_TYPES, BannerState};
+mod bestiary;
+pub use bestiary::{BESTIARY_MODULE, BestiaryUpdate, MAX_BESTIARY_KILLS};
 mod items;
 mod liquid;
 pub use items::{DroppedItem, ItemOwner, NEW_ITEM};

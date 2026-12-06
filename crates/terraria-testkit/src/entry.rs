@@ -70,6 +70,13 @@ pub(super) async fn run(
                 log.push(Packet::decode(&frame)?)
             }
             60 if matches!(npc_capture, NpcCapture::Town) => log.push(Packet::decode(&frame)?),
+            82 if matches!(npc_capture, NpcCapture::All)
+                && frame
+                    .payload
+                    .starts_with(&terraria_protocol::BESTIARY_MODULE.to_le_bytes()) =>
+            {
+                log.push(Packet::decode(&frame)?);
+            }
             7 | 9 | 10 | 16 | 20 | 21 | 22 | 27 | 30 | 32 | 45 | 49 | 74 | 101 | 129 | 135
             | 136 | 155 | 82
                 if frame.id != 82 || frame.payload.starts_with(&[11, 0, 0]) =>

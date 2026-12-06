@@ -235,9 +235,11 @@ Create separate copies with `terraria-testkit npc-combat-fixture NEW_DIR` and st
 
 ## Shared banner progress
 
-The `terraria-testkit banners ADDR` probe passed on Rust and Terraria 1.4.6.2. Blue and Rainbow Slime defeats increased each shared tally from 49 to 50, unlocked one claim per species and announced both milestones. A late entrant saw the updated counts. Two players concurrently requested two Blue Slime Banners each. Between them they received one successful claim, and both received results accounting for their full requests. A fresh entrant saw zero Blue and one Rainbow banner available. Both saved worlds reloaded with these counts.
+The `terraria-testkit banners ADDR` probe passed on Rust and Terraria 1.4.6.2. Blue and Rainbow Slime defeats increased each shared banner tally from 49 to 50, unlocked one claim per species and announced both milestones. A late entrant saw the updated counts. Two players concurrently requested two Blue Slime Banners each. Between them they received one successful claim, and both received results accounting for their full requests. A fresh entrant saw zero Blue and one Rainbow banner available. Both saved worlds reloaded with these counts.
 
-Create separate worlds with `terraria-testkit banner-fixture NEW_DIR`, use each `banners.wld` for one run and check it after shutdown with `terraria-testkit banner-save FILE`. Rust also tracks Green Slime defeats using the installed server's banner ID and threshold. Claim requests can consume available banners from existing saves. Banner buffs, tallies for other enemies and bestiary progression remain open.
+Create separate worlds with `terraria-testkit banner-fixture NEW_DIR`, use each `banners.wld` for one run and check it after shutdown with `terraria-testkit banner-save FILE`. Rust also tracks Green Slime defeats using the installed server's banner ID and threshold. Claim requests can consume available banners from existing saves. Banner buffs and tallies for other enemies remain open.
+
+The same probe also verifies that Blue Slime's saved bestiary total of 127 arrives during entry, advances to 128 on both connected clients, and reaches a late entrant along with Rainbow Slime's first kill. Both checkpoints retained both totals. Terraria 1.4.6.2 opened a copy of the Rust checkpoint and sent both totals during entry. Rust uses the Green Slime ID observed in the installed server's surface-spawn saves. Other bestiary kill records, sightings and conversations survive checkpoints. Their gameplay updates and entry synchronization remain open.
 
 ## Surface enemy spawning
 

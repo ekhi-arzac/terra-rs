@@ -472,3 +472,37 @@ fn banner_updates_and_claims_validate_direction_ids_and_lengths() {
         }
     }
 }
+
+#[test]
+fn bestiary_updates_validate_layout_and_counts() {
+    use terraria_protocol::BestiaryUpdate;
+    let messages: [(BestiaryUpdate, &[u8]); 4] = [
+        (
+            BestiaryUpdate::Kills { npc: 244, count: 1 },
+            &[4, 0, 0, 244, 0, 1],
+        ),
+        (
+            BestiaryUpdate::Kills { npc: 1, count: 128 },
+            &[4, 0, 0, 1, 0, 128, 1],
+        ),
+        (BestiaryUpdate::Sight { npc: -3 }, &[4, 0, 1, 253, 255]),
+        (BestiaryUpdate::Chat { npc: 22 }, &[4, 0, 2, 22, 0]),
+    ];
+    for (update, payload) in messages {
+        let packet = Packet::Bestiary(update);
+        assert_eq!(packet.encode().unwrap()[3..], *payload);
+        assert_eq!(Packet::decode(&frame(82, payload)).unwrap(), packet);
+        assert!(Packet::decode_client(&frame(82, payload)).is_err());
+        for length in 0..payload.len() {
+            assert!(Packet::decode(&frame(82, &payload[..length])).is_err());
+        }
+        assert!(Packet::decode(&frame(82, &[payload, &[0]].concat())).is_err());
+    }
+    for bad in [
+        &[4, 0, 3, 1, 0][..],
+        &[4, 0, 0, 1, 0, 128, 128, 128, 128, 8],
+        &[4, 0, 0, 1, 0, 128, 128, 128, 128, 4],
+    ] {
+        assert!(Packet::decode(&frame(82, bad)).is_err());
+    }
+}

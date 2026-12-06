@@ -1,12 +1,19 @@
 //! Shared banner progress for NPCs with a verified release-329 tally.
-use super::{BANNER_INTERVAL, LoadedWorld, SavedNpcEdit};
+use super::{BANNER_INTERVAL, LoadedWorld, SavedNpcEdit, bestiary};
+use terraria_protocol::BestiaryUpdate;
+
+pub(crate) struct KillProgress {
+    pub banner: Option<(i32, Option<u16>)>,
+    pub bestiary: Option<BestiaryUpdate>,
+}
 
 impl LoadedWorld {
     pub(crate) fn record_enemy_kill(
         &self,
         saved_npc: Option<u8>,
         banner: Option<i16>,
-    ) -> Option<(i32, Option<u16>)> {
+        npc: i16,
+    ) -> KillProgress {
         let mut edits = self.edits.write().unwrap();
         let banner = banner
             .and_then(|id| usize::try_from(id).ok())
@@ -28,11 +35,15 @@ impl LoadedWorld {
                 };
                 Some((count, claim_count))
             });
-        if banner.is_some() || saved_npc.is_some() {
+        let bestiary = bestiary::record_kill(&mut edits.bestiary, npc);
+        if banner.is_some() || bestiary.is_some() || saved_npc.is_some() {
             edits.revision += 1;
         }
         if banner.is_some() {
             edits.banner_revision = edits.revision;
+        }
+        if bestiary.is_some() {
+            edits.bestiary_revision = edits.revision;
         }
         if let Some(slot) = saved_npc {
             let revision = edits.revision;
@@ -44,7 +55,7 @@ impl LoadedWorld {
                 },
             );
         }
-        banner
+        KillProgress { banner, bestiary }
     }
 
     pub(crate) fn claim_banner(&self, banner: i16, requested: u16) -> Option<(u16, u16)> {

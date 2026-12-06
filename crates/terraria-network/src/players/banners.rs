@@ -17,13 +17,20 @@ impl Roster {
             244 => Some((157, "NPCName.RainbowSlime")),
             _ => None,
         };
-        let update = self.world.as_ref().and_then(|world| {
-            world.record_enemy_kill(saved_slot, identity.map(|(banner, _)| banner))
-        });
-        let (Some((banner, name)), Some((count, claim_count))) = (identity, update) else {
+        let Some(world) = &self.world else {
             return Ok(());
         };
+        let progress = world.record_enemy_kill(saved_slot, identity.map(|(banner, _)| banner), npc);
         let mut batch = BytesMut::new();
+        if let Some(update) = progress.bestiary {
+            batch.extend_from_slice(&Packet::Bestiary(update).encode()?);
+        }
+        let (Some((banner, name)), Some((count, claim_count))) = (identity, progress.banner) else {
+            if !batch.is_empty() {
+                self.send(None, batch.freeze());
+            }
+            return Ok(());
+        };
         batch.extend_from_slice(&Packet::BannerKills { banner, count }.encode()?);
         if let Some(count) = claim_count {
             batch.extend_from_slice(&Packet::BannerClaimCount { banner, count }.encode()?);

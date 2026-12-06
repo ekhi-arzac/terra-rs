@@ -33,6 +33,7 @@ Fields in each row appear in wire order. Directions describe the direct join seq
 | 49 InitialSpawn | S → C | Empty. Invites the client to send packet 12. |
 | 82 NetModules, text module | Both | u16 module ID 1. Client sends command-name string and text string. Server sends u8 author, NetworkText and RGB. The supported chat command is `Say`. |
 | 82 NetModules, banners | Both | u16 module ID 11 followed by the u8 subtype and fields documented below. |
+| 82 NetModules, bestiary | S → C | u16 module ID 4, u8 subtype, i16 NPC net ID. Kill count (0) includes a 7-bit encoded nonnegative i32 count. Sight (1) and conversation (2) end after the ID. |
 | 101 Lunar tower shields | S → C | Four u16 strengths in solar, vortex, nebula and stardust order. |
 | 136 Cavern monster variants | S → C | Six u16 NPC types, three per species group. The world ID seeds their selection. |
 | 129 FinishedConnectingToServer | S → C | Empty. |
@@ -131,6 +132,8 @@ The server matches a strike against the active enemy's slot and generation. It a
 | 4 | S → C | i16 banner ID, u16 resolved amount, u8 success flag. |
 
 The server broadcasts changes to kills and claimable counts. It sends claim results only to the requesting player. A partial claim can produce one success result and one failure result for the remainder. The client grants the item on a successful response.
+
+Bestiary counts are independent of the banner tally. The server sends supported bestiary records on entry and broadcasts updated counts after kills. Bestiary module 4 has server-to-client direction for all three subtypes.
 
 
 ## Angler quest status

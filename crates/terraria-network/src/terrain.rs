@@ -1,4 +1,5 @@
 mod banners;
+mod bestiary;
 pub(super) mod signs;
 pub(super) mod wiring;
 
@@ -16,7 +17,7 @@ use terraria_protocol::{
     section::{SECTION_HEIGHT, SECTION_WIDTH},
 };
 use terraria_protocol::{TilePatch, section::section_tile};
-use terraria_world::{AnglerState, ChestStack, SavedWorldChanges, Tile, World};
+use terraria_world::{AnglerState, BestiaryState, ChestStack, SavedWorldChanges, Tile, World};
 use tokio::{
     io::{AsyncWrite, AsyncWriteExt},
     sync::Semaphore,
@@ -80,6 +81,8 @@ struct WorldEdits {
     angler_revision: u64,
     banners: BannerState,
     banner_revision: u64,
+    bestiary: BestiaryState,
+    bestiary_revision: u64,
     phase_revision: u64,
     content_revision: u64,
     tiles: BTreeMap<[u16; 2], BTreeMap<[i16; 2], TileEdit>>,
@@ -126,6 +129,8 @@ impl LoadedWorld {
         let clock = edits.clock;
         let angler = (edits.angler_revision > checkpoint.revision).then(|| edits.angler.clone());
         let banners = (edits.banner_revision > checkpoint.revision).then(|| edits.banners.clone());
+        let bestiary =
+            (edits.bestiary_revision > checkpoint.revision).then(|| edits.bestiary.clone());
         let npcs = edits
             .saved_npc_edits
             .values()
@@ -159,6 +164,7 @@ impl LoadedWorld {
                 angler: angler.as_ref(),
                 non_town_npcs: npcs.as_deref(),
                 banners: banners.as_ref(),
+                bestiary: bestiary.as_ref(),
             },
         )?;
         base.publish_edits(&updated, path)?;
@@ -211,6 +217,7 @@ impl LoadedWorld {
                 clock,
                 angler: state.angler,
                 banners: state.banners,
+                bestiary: source.bestiary().clone(),
                 ..Default::default()
             }),
             source,
@@ -557,6 +564,9 @@ impl LoadedWorld {
         if edits.banner_revision > since {
             out.extend_from_slice(&Packet::BannerState(Box::new(edits.banners.clone())).encode()?);
         }
+        if edits.bestiary_revision > since {
+            bestiary::append_snapshot(&edits.bestiary, out)?;
+        }
         if edits.content_revision <= since {
             return Ok(());
         }
@@ -707,8 +717,15 @@ impl LoadedWorld {
                 .await?;
         }
         out.write_all(&self.resident_state).await?;
-        let banners = Packet::BannerState(Box::new(self.edits.read().unwrap().banners.clone()));
-        write_packet(out, &banners).await?;
+        let records = {
+            let edits = self.edits.read().unwrap();
+            let mut records = BytesMut::new();
+            records
+                .extend_from_slice(&Packet::BannerState(Box::new(edits.banners.clone())).encode()?);
+            bestiary::append_snapshot(&edits.bestiary, &mut records)?;
+            records.freeze()
+        };
+        out.write_all(&records).await?;
         out.write_all(&self.join_state).await?;
         Ok(sections.into_iter().collect())
     }
@@ -806,15 +823,34 @@ mod tests {
             position: [33_400., 3_670.],
             town: None,
         });
-        let source = source.with_non_town_npcs(&inserted)?;
+        let mut existing_bestiary = source.bestiary().clone();
+        existing_bestiary.kills.insert("OtherEnemy".into(), 5);
+        existing_bestiary.sights.insert("OtherCritter".into());
+        existing_bestiary.chats.insert("OtherResident".into());
+        let source = source.checkpoint_with_world_changes(
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            SavedWorldChanges {
+                non_town_npcs: Some(&inserted),
+                bestiary: Some(&existing_bestiary),
+                ..Default::default()
+            },
+        )?;
         let initial_kills = source.join_state()?.banners.kills[69];
+        let initial_bestiary = source
+            .bestiary()
+            .kills
+            .get("BlueSlime")
+            .copied()
+            .unwrap_or_default();
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("residents.wld");
         source.save(&path)?;
         let world = LoadedWorld::new(source)?;
         let mut checkpoint = Checkpoint::default();
         let since = world.revision();
-        world.record_enemy_kill(Some(first), Some(69));
+        world.record_enemy_kill(Some(first), Some(69), 1);
         assert_eq!(world.revision(), since + 1);
         world.finish_angler_quest("Tanner");
         let mut catch_up = BytesMut::new();
@@ -824,14 +860,26 @@ mod tests {
             matches!(Packet::decode(&frame)?, Packet::BannerState(banners)
             if banners.kills[69] == initial_kills + 1)
         );
+        let frame = terraria_protocol::Frame::split(&mut catch_up)?.unwrap();
+        assert_eq!(
+            Packet::decode(&frame)?,
+            Packet::Bestiary(terraria_protocol::BestiaryUpdate::Kills {
+                npc: 1,
+                count: (initial_bestiary + 1) as u32,
+            })
+        );
         assert!(catch_up.is_empty());
         assert!(world.save_changes(&path, &mut checkpoint)?);
-        world.record_enemy_kill(Some(first + 1), None);
+        world.record_enemy_kill(Some(first + 1), None, 0);
         assert!(world.save_changes(&path, &mut checkpoint)?);
         assert!(!world.save_changes(&path, &mut checkpoint)?);
         let saved = World::load(path)?;
         let state = saved.join_state()?;
         assert_eq!(state.banners.kills[69], initial_kills + 1);
+        existing_bestiary
+            .kills
+            .insert("BlueSlime".into(), initial_bestiary + 1);
+        assert_eq!(saved.bestiary(), &existing_bestiary);
         assert!(state.angler.completed.iter().any(|name| name == "Tanner"));
         assert_eq!(
             saved.npcs().iter().map(|npc| npc.kind).collect::<Vec<_>>(),
