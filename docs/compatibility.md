@@ -142,6 +142,10 @@ Create isolated worlds with `terraria-testkit stacking-fixture NEW_DIR` and use 
 
 The installed Steam 1.4.6 build uses `Terraria329`. Its dedicated server sends ServerInfo (163) on connection, and the client uploads PlayerPlatformInfo (164) after slot assignment. Headless tests reached spawn on both servers, checked rejection of the old greeting, and repeated the two-player resource scenario using copies of a world saved by 1.4.6. The Rust listener also loads existing release-326 worlds. The release-329 world header carries its no-spiders setting in bit 5 of the final WorldData progression byte. Platform identities and other crossplay transports remain outside this direct-IP update.
 
+Two unmodified Steam 1.4.6.2 clients joined the Rust server at once on a disposable copy of an existing 8,400 × 2,400 world. The clients used separate local character directories. Both saw the same movement, public chat, tree removal and wood block placement. The chopping character picked up the wood and placed one of the harvested blocks. Players dealt and received damage during a Green Slime fight. The save recorded one new Green Slime defeat in the bestiary.
+
+One player used the stock Save & Exit menu. After the Rust server restarted from its own checkpoint, both clients rejoined and saw the replacement wood block and empty space above it. The saved tile at (4208, 477) changed from tree to wood, and the tile above it was empty. The returning chopping character still held the wood in its local inventory.
+
 The Steam 1.4.6.2 update retains the `Terraria329` greeting and world version 329. The installed server and Rust passed admission, old-version rejection, world entry and the surface spawn probe. Rust made a byte-identical copy of a world saved by 1.4.6.2 and accepted a headless client on the copy.
 
 ## Tree harvesting
