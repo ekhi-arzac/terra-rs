@@ -183,6 +183,7 @@ pub(super) struct Roster {
     loot_random: terraria_world::WorldRandom,
     spawn_random: terraria_world::WorldRandom,
     plant_random: terraria_world::WorldRandom,
+    quest_random: terraria_world::WorldRandom,
     npc_generations: [u8; MAX_NPCS as usize],
     world: Option<std::sync::Arc<LoadedWorld>>,
     player_count: std::sync::Arc<std::sync::atomic::AtomicU8>,
@@ -210,6 +211,11 @@ impl Roster {
                 world
                     .as_ref()
                     .map_or(0, |world| world.data.id.rotate_left(13)),
+            ),
+            quest_random: terraria_world::WorldRandom::new(
+                world
+                    .as_ref()
+                    .map_or(0, |world| world.data.id.rotate_left(19)),
             ),
             npc_generations: [0; MAX_NPCS as usize],
             world,
@@ -625,10 +631,9 @@ impl Roster {
                 self.send(None, positions.freeze());
             }
         }
-        let (rain, phase) = self
-            .world
-            .as_ref()
-            .map_or((None, None), |world| world.advance_time());
+        let (rain, phase) = self.world.as_ref().map_or((None, None), |world| {
+            world.advance_time(&mut self.quest_random)
+        });
         if let Some(update) = rain {
             self.send(None, update.encode()?);
         }

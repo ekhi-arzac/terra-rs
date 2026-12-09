@@ -393,6 +393,15 @@ async fn main() -> Result<()> {
             }
             "rain-save" => return rain::check_save(Path::new(addr)),
             "angler-fixture" => return angler::prepare(Path::new(addr)),
+            "angler-rotation-fixture" => return angler::prepare_rotation(Path::new(addr)),
+            "angler-rotation" => {
+                timeout(deadline, angler::rotate(addr.parse()?, password.as_deref())).await??;
+                return Ok(());
+            }
+            "angler-rotation-save" => {
+                angler::check_save(Path::new(addr))?;
+                return Ok(());
+            }
             "banner-fixture" => return banners::prepare(Path::new(addr)),
             "banner-save" => return banners::check_save(Path::new(addr)),
             "banners" => {
@@ -656,7 +665,7 @@ async fn main() -> Result<()> {
         [cmd,addr,case] if cmd == "probe" => (addr,None,Scenario::parse(case)?,None),
         [cmd,a,b,case] if cmd == "compare" => (a,Some(b),Scenario::parse(case)?,None),
         [cmd,addr,path] if cmd == "capture-world" => (addr,None,Scenario::Join,Some(Path::new(path))),
-        _ => return Err("usage: terraria-testkit angler-fixture NEW_DIR | angler ADDR | angler-saved ADDR | banner-fixture NEW_DIR | banners ADDR | banner-save FILE | town-chat ADDR NPC | housing-fixture NEW_DIR | housing ADDR | housing-save FILE | container-fixture NEW_DIR | containers ADDR | quick-stack-fixture NEW_DIR | quick-stack ADDR | chest-craft-fixture NEW_DIR | chest-craft ADDR | chest-craft-save FILE | drop-fixture NEW_DIR | drops ADDR | npc-combat-fixture NEW_DIR | npc-combat ADDR | npc-contact ADDR | npc-motion ADDR | npc-loot ADDR | sapling-fixture NEW_DIR | saplings ADDR | sapling-save FILE | surface-spawn-fixture NEW_DIR | surface-spawns ADDR | surface-hops ADDR | drops-shaped ADDR | conveyor-fixture NEW_DIR | conveyor-drops ADDR | shimmer-fixture NEW_DIR | shimmer-drops ADDR | lava-fixture NEW_DIR | lava-drops ADDR | wet-fixture NEW_DIR | wet-drops ADDR | stacking-fixture NEW_DIR | stacking ADDR | lock-fixture NEW_DIR | locks ADDR | construction-fixture NEW_DIR | construction ADDR | platforms ADDR | liquid-fixture NEW_DIR | liquids ADDR | water-flow-fixture NEW_DIR | water-flow ADDR | water-flow-save FILE | pump-fixture NEW_DIR | pumps ADDR | pump-save FILE | sign-fixture NEW_DIR | signs ADDR | sign-lifecycle ADDR | clock ADDR | rain-fixture NEW_DIR | rain ADDR | rain-save FILE | teams ADDR | respawn ADDR | hurt ADDR | projectiles ADDR | resources ADDR CHEST_X CHEST_Y | exploration ADDR | peers ADDR [ADDR] | probe ADDR CASE | compare REFERENCE CANDIDATE CASE | capture-world ADDR OUTPUT".into()),
+        _ => return Err("usage: terraria-testkit angler-fixture NEW_DIR | angler ADDR | angler-saved ADDR | angler-rotation-fixture NEW_DIR | angler-rotation ADDR | angler-rotation-save FILE | banner-fixture NEW_DIR | banners ADDR | banner-save FILE | town-chat ADDR NPC | housing-fixture NEW_DIR | housing ADDR | housing-save FILE | container-fixture NEW_DIR | containers ADDR | quick-stack-fixture NEW_DIR | quick-stack ADDR | chest-craft-fixture NEW_DIR | chest-craft ADDR | chest-craft-save FILE | drop-fixture NEW_DIR | drops ADDR | npc-combat-fixture NEW_DIR | npc-combat ADDR | npc-contact ADDR | npc-motion ADDR | npc-loot ADDR | sapling-fixture NEW_DIR | saplings ADDR | sapling-save FILE | surface-spawn-fixture NEW_DIR | surface-spawns ADDR | surface-hops ADDR | drops-shaped ADDR | conveyor-fixture NEW_DIR | conveyor-drops ADDR | shimmer-fixture NEW_DIR | shimmer-drops ADDR | lava-fixture NEW_DIR | lava-drops ADDR | wet-fixture NEW_DIR | wet-drops ADDR | stacking-fixture NEW_DIR | stacking ADDR | lock-fixture NEW_DIR | locks ADDR | construction-fixture NEW_DIR | construction ADDR | platforms ADDR | liquid-fixture NEW_DIR | liquids ADDR | water-flow-fixture NEW_DIR | water-flow ADDR | water-flow-save FILE | pump-fixture NEW_DIR | pumps ADDR | pump-save FILE | sign-fixture NEW_DIR | signs ADDR | sign-lifecycle ADDR | clock ADDR | rain-fixture NEW_DIR | rain ADDR | rain-save FILE | teams ADDR | respawn ADDR | hurt ADDR | projectiles ADDR | resources ADDR CHEST_X CHEST_Y | exploration ADDR | peers ADDR [ADDR] | probe ADDR CASE | compare REFERENCE CANDIDATE CASE | capture-world ADDR OUTPUT".into()),
     };
     let password = env::var("TERRARIA_PROBE_PASSWORD").ok();
     let run = |address: SocketAddr| {

@@ -50,6 +50,8 @@ The roster owns the 60 Hz simulation timer. The first active player starts it an
 
 The same tick decrements the saved rain timer at the active day rate. Expiration clears the live intensity and sends world data with the phase time before that tick's clock increment. Player entry, surface spawning and tree growth read the live rain state. Checkpoints retain the remaining timer and intensity.
 
+At dawn the roster selects one eligible Angler quest and clears the previous day's completion list in the same revision. Eligibility follows the installed server's Hardmode, defeated-boss, world evil and surface rules. The two fields are read together for entry and checkpoints.
+
 The roster serializes world-item allocation, pickup reservations, chest access and resource edits. Ground items occupy 400 slots and use owner updates for position and velocity. The server checks pickup candidates every 100 ms and requests a release from the previous owner before transferring a live reservation. Item physics, inventory capacity and specialized pickup ranges remain incomplete.
 
 Crafting from nearby chests uses the same roster and chest journal. The server checks eligibility by section, distance, lock and current opener. It stages each requested item or recipe group against the remaining stacks in request order. All staged deductions commit together if the request can be filled, then chest-slot updates precede the crafting result.

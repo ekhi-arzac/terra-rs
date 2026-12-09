@@ -143,7 +143,7 @@ Bestiary counts are independent of the banner tally. The server sends supported 
 
 ## Angler quest status
 
-Packet 74 carries a quest byte and a completion boolean. The server sends it privately after spawn and at dawn. Packet 75 has an empty payload and records completion for the connected character's name. Repeated reports for the same name are idempotent.
+Packet 74 carries a quest byte and a completion boolean. The server sends it privately after spawn and at dawn. At dawn every player receives the same eligible quest with completion cleared. Packet 75 has an empty payload and records completion for the connected character's name. Repeated reports for the same name are idempotent.
 
 ## Shared clock
 

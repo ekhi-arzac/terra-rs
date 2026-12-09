@@ -62,6 +62,6 @@ The fields after the sundial cooldown store the raining boolean, i32 remaining r
 
 Opening a valid sign tile without a text record creates an empty record. The live server uses sign slots for packet routing and journals text and removals by tile position. A checkpoint compacts deleted records and adjusts following section offsets while retaining the following data bytes.
 
-The world header holds the Angler quest index and the names that completed it that day. A checkpoint updates the list and adjusts section offsets when the encoded names change its length. Dawn clears the list. The quest index stays at the value loaded from the world until an external save changes it.
+The world header holds the Angler quest index and the names that completed it that day. A checkpoint updates both and adjusts section offsets when the encoded names change the list length. Dawn chooses an eligible quest and clears the list.
 
 Liquid cell edits and simulated flow travel through the tile journal. Saving a dry cell omits the liquid field. Saving a filled cell preserves the type and amount alongside its other tile fields. Reloading indexes the edges of all four kinds of liquid runs so a saved falling column can resume from the tiles.

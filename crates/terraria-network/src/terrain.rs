@@ -1,3 +1,4 @@
+mod angler;
 mod banners;
 mod bestiary;
 mod housing;
@@ -321,7 +322,10 @@ impl LoadedWorld {
         edits.revision += 1;
         edits.angler_revision = edits.revision;
     }
-    pub fn advance_time(&self) -> (Option<Packet>, Option<(Packet, bool)>) {
+    pub fn advance_time(
+        &self,
+        quest_random: &mut terraria_world::WorldRandom,
+    ) -> (Option<Packet>, Option<(Packet, bool)>) {
         let mut edits = self.edits.write().unwrap();
         let previous_clock = edits.clock;
         let previous_rain = edits.rain;
@@ -343,7 +347,12 @@ impl LoadedWorld {
         });
         let phase = transition.then(|| {
             let dawn = edits.clock.daytime;
-            if dawn && !edits.angler.completed.is_empty() {
+            if dawn {
+                edits.angler.quest = i32::from(angler::pick_quest(
+                    &self.data,
+                    self.surface() > 50.,
+                    quest_random,
+                ));
                 edits.angler.completed.clear();
                 edits.angler_revision = edits.revision;
             }
@@ -1142,8 +1151,9 @@ mod tests {
         let path = directory.path().join("rain.wld");
         source.save(&path)?;
         let world = LoadedWorld::new(source)?;
+        let mut random = terraria_world::WorldRandom::new(1);
         for _ in 0..5 {
-            assert_eq!(world.advance_time(), (None, None));
+            assert_eq!(world.advance_time(&mut random), (None, None));
         }
         assert!(world.save_changes(&path, &mut Checkpoint::default())?);
         let saved = World::load(&path)?;
@@ -1156,9 +1166,9 @@ mod tests {
         );
         let world = LoadedWorld::new(saved)?;
         for _ in 0..6 {
-            assert_eq!(world.advance_time(), (None, None));
+            assert_eq!(world.advance_time(&mut random), (None, None));
         }
-        let (Some(Packet::WorldData(info)), None) = world.advance_time() else {
+        let (Some(Packet::WorldData(info)), None) = world.advance_time(&mut random) else {
             panic!("rain expiration did not broadcast a world-data update");
         };
         assert_eq!(info.rain, 0.);

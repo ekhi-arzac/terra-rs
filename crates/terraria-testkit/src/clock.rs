@@ -154,7 +154,9 @@ mod tests {
         server.await??;
         let saved = World::load(path)?;
         let saved_angler = saved.join_state()?.angler;
-        assert_eq!(saved_angler.quest, angler.quest);
+        if daytime {
+            assert_eq!(saved_angler.quest, angler.quest);
+        }
         assert_eq!(saved_angler.completed.is_empty(), !daytime);
         let end = WorldClock::from_world(saved.metadata().time, &saved.world_data()?);
         assert_eq!(end.daytime, !daytime);
