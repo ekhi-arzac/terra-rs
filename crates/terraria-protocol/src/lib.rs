@@ -5,6 +5,8 @@ mod banners;
 pub use banners::{BANNER_MODULE, BANNER_TYPES, BannerState};
 mod bestiary;
 pub use bestiary::{BESTIARY_MODULE, BestiaryUpdate, MAX_BESTIARY_KILLS};
+mod craft;
+pub use craft::{CRAFT_MODULE, ChestCraft, CraftIngredient};
 mod items;
 mod liquid;
 pub use items::{DroppedItem, ItemOwner, NEW_ITEM};

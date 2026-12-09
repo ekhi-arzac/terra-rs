@@ -250,6 +250,8 @@ pub enum Packet {
     },
     BannerState(Box<crate::BannerState>),
     Bestiary(crate::BestiaryUpdate),
+    ChestCraft(crate::ChestCraft),
+    ChestCraftResult(bool),
     BannerKills {
         banner: i16,
         count: i32,
@@ -351,6 +353,8 @@ impl Packet {
             Self::PlayerPvp { .. } => 30,
             Self::ChatCommand { .. } | Self::ChatMessage { .. } => 82,
             Self::Bestiary(_)
+            | Self::ChestCraft(_)
+            | Self::ChestCraftResult(_)
             | Self::BannerState(_)
             | Self::BannerKills { .. }
             | Self::BannerClaimCount { .. }
@@ -687,6 +691,8 @@ impl Packet {
                 (crate::BESTIARY_MODULE, false) => {
                     Self::Bestiary(crate::BestiaryUpdate::read(&mut r)?)
                 }
+                (crate::CRAFT_MODULE, true) => Self::ChestCraft(crate::ChestCraft::read(&mut r)?),
+                (crate::CRAFT_MODULE, false) => Self::ChestCraftResult(r.byte()? != 0),
                 _ => return Err(Error::Invalid("unsupported net module")),
             },
             101 => Self::TowerShields(r.i16s::<4>()?.map(|v| v as u16)),
@@ -978,6 +984,11 @@ impl Packet {
             Self::LiquidUpdate(update) => update.write(&mut out),
             Self::LiquidBatch(changes) => crate::liquid::write_batch(&mut out, changes)?,
             Self::Bestiary(update) => update.write(&mut out)?,
+            Self::ChestCraft(request) => request.write(&mut out)?,
+            Self::ChestCraftResult(approved) => {
+                out.put_u16_le(crate::CRAFT_MODULE);
+                out.put_u8(u8::from(*approved));
+            }
             Self::BannerState(s) => {
                 out.put_u16_le(crate::BANNER_MODULE);
                 s.write(&mut out);

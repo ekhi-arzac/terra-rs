@@ -1263,6 +1263,7 @@ impl Roster {
                         );
                     }
                     Packet::QuickStack { slots, .. } => self.quick_stack(slot, slots)?,
+                    Packet::ChestCraft(request) => self.craft_from_chests(slot, request)?,
                     Packet::RequestChestName { chest, position } => {
                         if let Some(world) = &self.world
                             && let Some(index) = world.chest_at(position)
@@ -1535,6 +1536,7 @@ fn update(frame: &terraria_protocol::Frame, slot: u8) -> Result<Packet, Protocol
         | Packet::NpcHome { .. }
         | Packet::RequestChest(_)
         | Packet::QuickStack { .. }
+        | Packet::ChestCraft(_)
         | Packet::BannerClaim { .. }
         | Packet::RequestSign(_)
         | Packet::AnglerQuestFinished
@@ -1601,7 +1603,10 @@ pub(super) async fn play(
                 && let Some(header) = frame.payload.first_chunk::<2>()
             {
                 let module = u16::from_le_bytes(*header);
-                if !matches!(module, 1 | terraria_protocol::BANNER_MODULE) {
+                if !matches!(
+                    module,
+                    1 | terraria_protocol::BANNER_MODULE | terraria_protocol::CRAFT_MODULE
+                ) {
                     if reported_modules.len() < 32 && reported_modules.insert(module) {
                         tracing::info!(slot, module, "ignoring unimplemented active net module");
                     }

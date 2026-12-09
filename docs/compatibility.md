@@ -116,6 +116,12 @@ The three-player `terraria-testkit quick-stack ADDR` probe passed on Rust and th
 
 Create independent worlds with `terraria-testkit quick-stack-fixture NEW_DIR` and use their `quick-stack.wld` files. Rust fills verified material stacks and places full stacks into a free slot of a nearby chest that already contains the item type. Favorites and coins stay in the source inventory. The Rust regression includes duplicate source slots and checkpoint reload. Category-based placement into chests with different item types and stack limits for other items remain incomplete.
 
+## Crafting from nearby chests
+
+The three-player `terraria-testkit chest-craft ADDR` probe passed on Rust and Terraria 1.4.6.2. The servers rejected a locked ingredient chest and a request that needed stone from another player's open chest. After that chest closed, a request consumed mixed wood types, stone, and both iron and lead bars across a section boundary. Both active players received the same slot updates. Two simultaneous requests then competed for ten stone. One withdrew six and the other received a rejection. A late entrant and both shutdown saves saw the remaining four and the same contents in all seven checked slots.
+
+Create separate worlds with `terraria-testkit chest-craft-fixture NEW_DIR` and check them after shutdown with `terraria-testkit chest-craft-save FILE`. Rust validates the same 600-pixel range the stock client uses to discover chests. The native regression also checks that an exact item request and a recipe-group request cannot spend the same stack twice. The stock client owns recipe selection, local ingredients and the crafted result.
+
 ## Ground item movement
 
 The three-player `terraria-testkit drops ADDR` probe passed on Rust and the installed 1.4.6.1 server. A dirt stack settles on stone, then reaches a platform after the stone is mined. A thrown wood stack stops against a stone wall and a floating item holds its original position. Late joins verify the three item slots and settled velocities. The active observer sees the dirt stack disappear on pickup. The Rust loopback regression also waits for both server position corrections.

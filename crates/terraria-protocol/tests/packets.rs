@@ -37,6 +37,43 @@ fn quick_stack_uses_directional_bounded_slot_lists() {
     }
 }
 
+#[test]
+fn chest_craft_module_uses_7bit_lists_and_directional_responses() {
+    use terraria_protocol::{ChestCraft, CraftIngredient};
+    let request = Packet::ChestCraft(ChestCraft {
+        ingredients: vec![CraftIngredient {
+            item_or_group: 1_000_025,
+            amount: 130,
+        }],
+        chests: vec![128, -1],
+    });
+    let upload = frame(
+        82,
+        &[
+            12, 0, 1, 0x59, 0x42, 0x0f, 0, 130, 1, 2, 128, 1, 255, 255, 255, 255, 15,
+        ],
+    );
+    assert_eq!(Packet::decode_client(&upload).unwrap(), request);
+    assert_eq!(&request.encode().unwrap()[3..], &upload.payload[..]);
+    assert!(Packet::decode(&upload).is_err());
+    for (flag, approved) in [(0, false), (1, true)] {
+        let response = frame(82, &[12, 0, flag]);
+        let packet = Packet::ChestCraftResult(approved);
+        assert_eq!(Packet::decode(&response).unwrap(), packet);
+        assert_eq!(&packet.encode().unwrap()[3..], &response.payload[..]);
+        assert!(Packet::decode_client(&response).is_err());
+    }
+    for malformed in [
+        &[12, 0, 128][..],
+        &[12, 0, 255, 255, 255, 255, 16],
+        &[12, 0, 65, 0, 0, 0, 0, 1, 0],
+        &[12, 0, 1, 9, 0, 0, 0, 0, 0],
+        &[12, 0, 0, 2, 0],
+    ] {
+        assert!(Packet::decode_client(&frame(82, malformed)).is_err());
+    }
+}
+
 fn examples() -> Vec<(Packet, u8, Vec<u8>)> {
     let a = Appearance {
         player: 3,

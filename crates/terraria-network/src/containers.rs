@@ -1,4 +1,5 @@
 //! Container layouts and stable session indices for shared storage.
+mod crafting;
 mod quick_stack;
 use crate::terrain::LoadedWorld;
 use bytes::BytesMut;

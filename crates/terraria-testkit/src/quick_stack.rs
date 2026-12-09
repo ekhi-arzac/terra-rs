@@ -79,7 +79,7 @@ fn item(player: u8, slot: i16, item: i16, stack: i16, flags: u8) -> Packet {
     })
 }
 
-fn chest_slot(chest: i16, slot: u8, item: i16, stack: i16) -> Packet {
+pub(super) fn chest_slot(chest: i16, slot: u8, item: i16, stack: i16) -> Packet {
     Packet::ChestItem {
         chest,
         slot,
@@ -89,7 +89,7 @@ fn chest_slot(chest: i16, slot: u8, item: i16, stack: i16) -> Packet {
     }
 }
 
-fn chest_id(log: &[Packet], position: [i16; 2]) -> Result<i16> {
+pub(super) fn chest_id(log: &[Packet], position: [i16; 2]) -> Result<i16> {
     log.iter()
         .find_map(|packet| match packet {
             Packet::TileSection(section) => section
@@ -102,7 +102,7 @@ fn chest_id(log: &[Packet], position: [i16; 2]) -> Result<i16> {
         .ok_or_else(|| format!("missing chest at {position:?}").into())
 }
 
-async fn expect_batch(
+pub(super) async fn expect_batch(
     socket: &mut TcpStream,
     expected: impl IntoIterator<Item = Packet>,
 ) -> Result<()> {
@@ -223,7 +223,7 @@ pub(super) async fn run(address: SocketAddr, password: Option<&str>) -> Result<(
     Ok(())
 }
 
-async fn approach(socket: &mut TcpStream, player: u8) -> Result<()> {
+pub(super) async fn approach(socket: &mut TcpStream, player: u8) -> Result<()> {
     write_packet(
         socket,
         &Packet::Movement(Movement {

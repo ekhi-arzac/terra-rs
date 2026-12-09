@@ -34,6 +34,7 @@ Fields in each row appear in wire order. Directions describe the direct join seq
 | 82 NetModules, text module | Both | u16 module ID 1. Client sends command-name string and text string. Server sends u8 author, NetworkText and RGB. The supported chat command is `Say`. |
 | 82 NetModules, banners | Both | u16 module ID 11 followed by the u8 subtype and fields documented below. |
 | 82 NetModules, bestiary | S → C | u16 module ID 4, u8 subtype, i16 NPC net ID. Kill count (0) includes a 7-bit encoded nonnegative i32 count. Sight (1) and conversation (2) end after the ID. |
+| 82 NetModules, crafting | Both | u16 module ID 12. Clients send ingredient and chest lists. Servers send a boolean result. |
 | 101 Lunar tower shields | S → C | Four u16 strengths in solar, vortex, nebula and stardust order. |
 | 136 Cavern monster variants | S → C | Six u16 NPC types, three per species group. The world ID seeds their selection. |
 | 129 FinishedConnectingToServer | S → C | Empty. |
@@ -98,6 +99,8 @@ During play, packet 13 supplies the position for automatic terrain delivery. The
 | 33, 80 | Chest open/close uses i16 chest index, two i16 coordinates and a name marker with an optional string. Index −1 closes the chest. ID 80 announces the player's slot and current chest index to peers. The name marker counts UTF-16 code units up to 20. A marker of 255 clears the name. The open chest on the sending connection owns the rename. |
 | 69 | Three i16 fields identify the chest index and its tile coordinates. Clients can use index −1 for lookup by coordinates. A server reply also carries the .NET name string. A stock client request may include a cached name. |
 | 85 | Client requests carry an i32 count, that many i16 inventory slots and a category-mode boolean. The server reads the items from the sending player's current inventory. A blocked-chest response carries an i32 count followed by u16 chest indices. Packet 32 carries destination stacks and packet 5 carries the source inventory after the transfer. Equipment flag bit 1 marks a blocked source slot. |
+
+Crafting module 12 starts the upload with a 7-bit encoded ingredient count. Each ingredient carries an i32 item or recipe-group ID and a positive 7-bit encoded amount. Recipe groups start at ID 1,000,000. A 7-bit encoded count and list of 7-bit encoded chest indices follow. Rust bounds the lists at 64 ingredients and 8,000 chest indices and ignores unavailable sources. Every deduction is staged before the server publishes packet 32 updates to section subscribers. The response is a single boolean sent to the requester through module 12.
 
 The server combines unreserved matching ground stacks for supported materials within 30 pixels of Manhattan distance. It transfers from higher to lower item slots up to the item’s limit and weights the destination position and velocity by the transferred amount. It sends packet 21 for the destination followed by packet 21 for a remaining source or packet 151 for an emptied one.
 

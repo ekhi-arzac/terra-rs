@@ -1,5 +1,8 @@
-//! The roster owns source slots throughout the chest transfer and reply.
+//! The roster owns source and destination slots throughout chest transfers.
 use super::{BTreeMap, BTreeSet, BytesMut, Equipment, Packet, ProtocolError, Roster};
+use crate::terrain::LoadedWorld;
+use terraria_protocol::ChestCraft;
+use terraria_world::ChestStack;
 
 impl Roster {
     pub(super) fn quick_stack(&mut self, slot: u8, slots: Vec<i16>) -> Result<(), ProtocolError> {
@@ -44,21 +47,7 @@ impl Roster {
             .collect();
         let changes = world.quick_stack(position, &actor.sections, &occupied, &mut items);
 
-        let mut by_section = BTreeMap::<_, BytesMut>::new();
-        for ((chest, slot), item) in changes.chests {
-            if let Some(section) = world.chest_section(chest) {
-                by_section.entry(section).or_default().extend_from_slice(
-                    &Packet::ChestItem {
-                        chest,
-                        slot,
-                        stack: item.stack,
-                        prefix: item.prefix,
-                        item: item.item,
-                    }
-                    .encode()?,
-                );
-            }
-        }
+        self.publish_chest_items(&world, changes.chests)?;
         let mut reply = BytesMut::new();
         if !changes.blocked.is_empty() {
             reply.extend_from_slice(&Packet::QuickStackBlocked(changes.blocked).encode()?);
@@ -85,9 +74,6 @@ impl Roster {
                 }
             }
         }
-        for (section, bytes) in by_section {
-            self.send_section_update(section, None, bytes.freeze());
-        }
         if !reply.is_empty()
             && let Some(actor) = self.peers.get_mut(&slot)
         {
@@ -95,6 +81,63 @@ impl Roster {
         }
         if !visible.is_empty() {
             self.send(Some(slot), visible.freeze());
+        }
+        Ok(())
+    }
+
+    pub(super) fn craft_from_chests(
+        &mut self,
+        slot: u8,
+        request: ChestCraft,
+    ) -> Result<(), ProtocolError> {
+        let (Some(world), Some(actor)) = (self.world.clone(), self.peers.get(&slot)) else {
+            return Ok(());
+        };
+        let position = actor.movement.map_or_else(
+            || world.data.spawn.map(|tile| f32::from(tile) * 16.),
+            |movement| movement.position,
+        );
+        let occupied = self
+            .peers
+            .iter()
+            .filter(|&(&id, _)| id != slot)
+            .filter_map(|(_, player)| player.chest)
+            .collect();
+        let changes = (!actor.dead)
+            .then(|| world.craft_from_chests(position, &actor.sections, &occupied, &request))
+            .flatten();
+        let approved = changes.is_some();
+        if let Some(changes) = changes {
+            self.publish_chest_items(&world, changes)?;
+        }
+        if let Some(actor) = self.peers.get_mut(&slot) {
+            actor.queue(Packet::ChestCraftResult(approved).encode()?);
+        }
+        Ok(())
+    }
+
+    fn publish_chest_items(
+        &mut self,
+        world: &LoadedWorld,
+        changes: BTreeMap<(i16, u8), ChestStack>,
+    ) -> Result<(), ProtocolError> {
+        let mut by_section = BTreeMap::<_, BytesMut>::new();
+        for ((chest, slot), item) in changes {
+            if let Some(section) = world.chest_section(chest) {
+                by_section.entry(section).or_default().extend_from_slice(
+                    &Packet::ChestItem {
+                        chest,
+                        slot,
+                        stack: item.stack,
+                        prefix: item.prefix,
+                        item: item.item,
+                    }
+                    .encode()?,
+                );
+            }
+        }
+        for (section, bytes) in by_section {
+            self.send_section_update(section, None, bytes.freeze());
         }
         Ok(())
     }

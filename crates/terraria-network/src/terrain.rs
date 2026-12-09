@@ -734,6 +734,40 @@ impl LoadedWorld {
             .write_contents(id, &mut batch)?;
         Ok(batch)
     }
+    pub fn craft_from_chests(
+        &self,
+        position: [f32; 2],
+        sections: &BTreeSet<[u16; 2]>,
+        occupied: &BTreeSet<i16>,
+        request: &terraria_protocol::ChestCraft,
+    ) -> Option<BTreeMap<(i16, u8), ChestStack>> {
+        let mut edits = self.edits.write().unwrap();
+        let mut candidates: BTreeMap<_, _> = edits
+            .containers
+            .nearby(position, sections)
+            .into_iter()
+            .collect();
+        let sources: Vec<_> = request
+            .chests
+            .iter()
+            .filter_map(|&id| {
+                let id = i16::try_from(id).ok()?;
+                let pos = candidates.remove(&id)?;
+                let container = ContainerLayout::from_tile(pos, self.tile_at(pos, &edits)?)?;
+                (container.origin == pos && !container.locked() && !occupied.contains(&id))
+                    .then_some(id)
+            })
+            .collect();
+        let revision = edits.revision + 1;
+        let changes = edits
+            .containers
+            .craft(&sources, &request.ingredients, revision)?;
+        if !changes.is_empty() {
+            edits.revision = revision;
+            edits.content_revision = revision;
+        }
+        Some(changes)
+    }
     pub fn contains(&self, index: [u16; 2]) -> bool {
         u32::from(index[0]) * u32::from(SECTION_WIDTH) < self.source.metadata().width
             && u32::from(index[1]) * u32::from(SECTION_HEIGHT) < self.source.metadata().height
