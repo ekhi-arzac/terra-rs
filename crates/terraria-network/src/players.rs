@@ -625,10 +625,15 @@ impl Roster {
                 self.send(None, positions.freeze());
             }
         }
-        if let Some(world) = &self.world
-            && let Some((update, dawn)) = world.advance_time()
-        {
-            if dawn {
+        let (rain, phase) = self
+            .world
+            .as_ref()
+            .map_or((None, None), |world| world.advance_time());
+        if let Some(update) = rain {
+            self.send(None, update.encode()?);
+        }
+        if let Some((update, dawn)) = phase {
+            if dawn && let Some(world) = &self.world {
                 for peer in self.peers.values_mut() {
                     if let Some(appearance) = &peer.character.appearance {
                         peer.queue(world.angler_quest(&appearance.name).encode()?);

@@ -5,7 +5,7 @@ use terraria_network::{read_frame, write_packet};
 use terraria_protocol::{Packet, WorldData};
 use tokio::net::TcpStream;
 
-fn initial(log: &[Packet]) -> Result<&WorldData> {
+pub(super) fn initial(log: &[Packet]) -> Result<&WorldData> {
     log.iter()
         .find_map(|p| match p {
             Packet::WorldData(data) => Some(data.as_ref()),
@@ -14,7 +14,7 @@ fn initial(log: &[Packet]) -> Result<&WorldData> {
         .ok_or_else(|| "missing initial clock".into())
 }
 
-async fn next_clock(socket: &mut TcpStream) -> Result<Box<WorldData>> {
+pub(super) async fn next_clock(socket: &mut TcpStream) -> Result<Box<WorldData>> {
     loop {
         let frame = read_frame(socket).await?.ok_or("EOF awaiting clock")?;
         if frame.id == 2 {

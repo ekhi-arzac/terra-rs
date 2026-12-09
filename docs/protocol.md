@@ -148,6 +148,8 @@ Packet 7 carries the current integer phase time, a flag byte with day, blood moo
 
 Packet 51 carries a player byte and an action byte. Actions 3 and 6 request the enchanted sundial and moondial. The connection identifies the player. A ready dial starts fast-forward and sets its cooldown to 8. Another request during cooldown produces no update. The matching phase boundary ends fast-forward and reduces the cooldown to 7.
 
+The rain intensity field of packet 7 is an f32. It carries the current intensity while rain is active and zero when dry. Expiration broadcasts packet 7 before the clock advances, and entry uses the current intensity.
+
 
 ## Teams and PvP
 

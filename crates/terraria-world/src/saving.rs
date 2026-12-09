@@ -1,4 +1,6 @@
-use super::{AnglerState, Chest, Error, Npc, SECTION_COUNT, Sign, Tile, World, WorldClock};
+use super::{
+    AnglerState, Chest, Error, Npc, RainState, SECTION_COUNT, Sign, Tile, World, WorldClock,
+};
 use crate::{BestiaryState, SavedTownHome, bestiary::BESTIARY_SECTION};
 use bytes::{BufMut, BytesMut};
 use std::{
@@ -19,6 +21,7 @@ pub struct ChestStack {
 #[derive(Default)]
 pub struct SavedWorldChanges<'a> {
     pub clock: Option<WorldClock>,
+    pub rain: Option<RainState>,
     pub angler: Option<&'a AnglerState>,
     pub non_town_npcs: Option<&'a [Npc]>,
     pub banners: Option<&'a terraria_protocol::BannerState>,
@@ -318,7 +321,11 @@ impl World {
         changes: &SavedWorldChanges<'_>,
     ) -> Result<(), Error> {
         out.extend_from_slice(&self.data[..self.offsets[1]]);
-        if changes.clock.is_none() && changes.angler.is_none() && changes.banners.is_none() {
+        if changes.clock.is_none()
+            && changes.rain.is_none()
+            && changes.angler.is_none()
+            && changes.banners.is_none()
+        {
             return Ok(());
         }
         let state = self.join_state()?;
@@ -327,6 +334,12 @@ impl World {
                 return Err(Error::Invalid("non-finite world time"));
             }
             state.clock_offsets.write(out, clock);
+        }
+        if let Some(rain) = changes.rain {
+            if !rain.intensity.is_finite() {
+                return Err(Error::Invalid("non-finite rain intensity"));
+            }
+            state.clock_offsets.write_rain(out, rain);
         }
         if let Some(banners) = changes.banners {
             self.write_banners(out, &state, banners);

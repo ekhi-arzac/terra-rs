@@ -2,7 +2,7 @@
 mod cavern;
 pub use cavern::WorldRandom;
 mod clock;
-pub use clock::WorldClock;
+pub use clock::{RainState, WorldClock};
 mod npcs;
 pub use npcs::{Npc, SavedTownHome, TownNpc};
 mod join;

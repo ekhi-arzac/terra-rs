@@ -215,7 +215,11 @@ Two headless players observed natural dawn and dusk on the installed official 1.
 cargo run -p terraria-testkit -- clock 127.0.0.1:1240
 ```
 
-Rust tests also cover the idle clock, save/reload, fractional time, frozen time, saved time speeds and fast-forward precedence. Sleep acceleration, live Journey power changes, random moon events, weather and special-seed side effects remain pending.
+Rust tests also cover the idle clock, save/reload, fractional time, frozen time, saved time speeds and fast-forward precedence. Sleep acceleration, live Journey power changes, random moon events and special-seed side effects remain pending.
+
+## Saved rain
+
+The three-player `terraria-testkit rain ADDR` probe passed on Rust and Terraria 1.4.6.2. The world started at tick 10,000 with intensity 0.6 and 240 rain ticks remaining. Both active players received the change to dry weather at tick 10,239. Late entry and both shutdown saves were dry. The native regression also checkpoints during rain, reloads the remaining timer and advances to expiration. Create disposable worlds with `terraria-testkit rain-fixture NEW_DIR` and inspect their shutdown saves with `terraria-testkit rain-save FILE`. Random rain starts, intensity changes and other weather events remain open.
 
 
 ## Teams, PvP settings and party chat

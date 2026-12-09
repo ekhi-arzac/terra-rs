@@ -1,5 +1,5 @@
 //! Project the saved world header into the state sent before the first game tick.
-use super::{Error, World};
+use super::{Error, RainState, World};
 use std::ops::Range;
 use terraria_binary::Reader;
 use terraria_protocol::WorldData;
@@ -27,6 +27,7 @@ pub struct AnglerState {
 
 pub struct JoinState {
     pub info: WorldData,
+    pub rain: RainState,
     pub(crate) clock_offsets: crate::clock::ClockOffsets,
     pub(crate) angler_range: Range<usize>,
     pub angler: AnglerState,
@@ -94,9 +95,11 @@ impl World {
         let slime_rain_time = r.f64()?;
         let sundial_offset = self.flags.end - r.0.len();
         let sundial = r.byte()?;
-        let [raining] = bools(&mut r)?;
-        r.i32()?; // Rain duration.
-        let max_rain = r.f32()?;
+        let rain = RainState {
+            raining: r.byte()? != 0,
+            remaining: r.i32()?,
+            intensity: r.f32()?,
+        };
         let hardmode_ores = r.i32s::<3>()?;
         let [
             tree1,
@@ -317,7 +320,7 @@ impl World {
             cave_x,
             cave_styles,
             tree_tops,
-            rain: if raining { max_rain } else { 0.0 },
+            rain: rain.intensity(),
             progression,
             sundial,
             moondial,
@@ -341,8 +344,10 @@ impl World {
                 sundial: sundial_offset,
                 dawn: dawn_offset,
                 moondial: moondial_offset,
+                rain: sundial_offset + 1,
             },
             info,
+            rain,
             angler_range: angler_start..angler_end,
             angler: AnglerState { quest, completed },
             banners,

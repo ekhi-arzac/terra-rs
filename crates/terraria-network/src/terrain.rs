@@ -31,6 +31,7 @@ pub(super) const BANNER_INTERVAL: i32 = 50;
 pub(super) struct LoadedWorld {
     pub data: WorldData,
     time_rate: u32,
+    rain_frozen: bool,
     pub residents: Vec<crate::residents::Resident>,
     resident_state: Bytes,
     join_state: bytes::Bytes,
@@ -84,6 +85,7 @@ struct SavedNpcEdit {
 #[derive(Default)]
 struct WorldEdits {
     clock: terraria_world::WorldClock,
+    rain: terraria_world::RainState,
     angler: AnglerState,
     angler_revision: u64,
     banners: BannerState,
@@ -93,13 +95,20 @@ struct WorldEdits {
     housing: housing::Housing,
     forest_saplings: BTreeSet<[i16; 2]>,
     liquids: liquid_flow::LiquidQueue,
-    phase_revision: u64,
+    clock_revision: u64,
     content_revision: u64,
     tiles: BTreeMap<[u16; 2], BTreeMap<[i16; 2], TileEdit>>,
     revision: u64,
     containers: crate::containers::Containers,
     signs: signs::Signs,
     saved_npc_edits: BTreeMap<u8, SavedNpcEdit>,
+}
+
+impl WorldEdits {
+    fn apply_clock(&self, info: &mut WorldData) {
+        self.clock.apply(info);
+        info.rain = self.rain.intensity();
+    }
 }
 
 /// Owned by the single disk writer. Readers continue using the original world and live edits.
@@ -137,6 +146,7 @@ impl LoadedWorld {
             Default::default()
         };
         let clock = edits.clock;
+        let rain = edits.rain;
         let angler = (edits.angler_revision > checkpoint.revision).then(|| edits.angler.clone());
         let banners = (edits.banner_revision > checkpoint.revision).then(|| edits.banners.clone());
         let bestiary =
@@ -172,6 +182,7 @@ impl LoadedWorld {
             &signs,
             SavedWorldChanges {
                 clock: Some(clock),
+                rain: Some(rain),
                 angler: angler.as_ref(),
                 non_town_npcs: npcs.as_deref(),
                 banners: banners.as_ref(),
@@ -189,7 +200,7 @@ impl LoadedWorld {
     pub fn new(source: World) -> Result<Self, Error> {
         let state = source.join_state()?;
         let data = state.info;
-        let time_rate = source.saved_time_rate()?;
+        let (time_rate, rain_frozen) = source.saved_time_settings()?;
         let clock = terraria_world::WorldClock::from_world(source.metadata().time, &data);
         let mut join_state = bytes::BytesMut::new();
         let residents = crate::residents::Resident::load(&source)?;
@@ -221,6 +232,7 @@ impl LoadedWorld {
         Ok(Self {
             data,
             time_rate,
+            rain_frozen,
             residents,
             resident_state,
             join_state: join_state.freeze(),
@@ -228,6 +240,7 @@ impl LoadedWorld {
                 containers,
                 signs,
                 clock,
+                rain: state.rain,
                 angler: state.angler,
                 banners: state.banners,
                 bestiary: source.bestiary().clone(),
@@ -241,7 +254,7 @@ impl LoadedWorld {
     }
     pub fn current_time(&self, info: &mut WorldData) -> u64 {
         let edits = self.edits.read().unwrap();
-        edits.clock.apply(info);
+        edits.apply_clock(info);
         edits.revision
     }
     pub fn saved_npcs(&self) -> &[terraria_world::Npc] {
@@ -262,7 +275,6 @@ impl LoadedWorld {
         let flags = self.data.progression;
         if self.data.game_mode != 0
             || self.data.invasion != 0
-            || self.data.rain > 0.
             || flags[0] & 16 != 0
             || flags[2] & 4 != 0
             || flags[6] & 0x90 != 0
@@ -271,8 +283,9 @@ impl LoadedWorld {
         {
             return false;
         }
-        let clock = self.edits.read().unwrap().clock;
-        clock.daytime && !clock.eclipse && !clock.blood_moon
+        let edits = self.edits.read().unwrap();
+        let clock = edits.clock;
+        edits.rain.intensity() <= 0. && clock.daytime && !clock.eclipse && !clock.blood_moon
     }
 
     pub fn update_saved_npc_positions(&self, changes: &[(u8, [f32; 2])]) {
@@ -308,23 +321,35 @@ impl LoadedWorld {
         edits.revision += 1;
         edits.angler_revision = edits.revision;
     }
-    pub fn advance_time(&self) -> Option<(Packet, bool)> {
+    pub fn advance_time(&self) -> (Option<Packet>, Option<(Packet, bool)>) {
         let mut edits = self.edits.write().unwrap();
-        let previous = edits.clock;
+        let previous_clock = edits.clock;
+        let previous_rain = edits.rain;
+        let rate = edits.clock.effective_rate(self.time_rate);
+        let lanterns = self.data.progression[5] & 2 != 0;
+        let has_surface = self.surface() > 50. || self.data.progression[7] & 16 != 0;
+        let rain_stopped = !self.rain_frozen && has_surface && edits.rain.tick(rate, lanterns);
         let transition = edits.clock.tick(self.time_rate);
-        if edits.clock == previous {
-            return None;
+        if edits.clock == previous_clock && edits.rain == previous_rain {
+            return (None, None);
         }
         edits.revision += 1;
-        if !transition {
-            return None;
-        }
-        let dawn = edits.clock.daytime;
-        if dawn && !edits.angler.completed.is_empty() {
-            edits.angler.completed.clear();
-            edits.angler_revision = edits.revision;
-        }
-        Some((self.clock_update(&mut edits), dawn))
+        let rain = rain_stopped.then(|| {
+            edits.clock_revision = edits.revision;
+            let mut data = self.data.clone();
+            previous_clock.apply(&mut data);
+            data.rain = edits.rain.intensity();
+            Packet::WorldData(Box::new(data))
+        });
+        let phase = transition.then(|| {
+            let dawn = edits.clock.daytime;
+            if dawn && !edits.angler.completed.is_empty() {
+                edits.angler.completed.clear();
+                edits.angler_revision = edits.revision;
+            }
+            (self.clock_update(&mut edits), dawn)
+        });
+        (rain, phase)
     }
     pub fn activate_dial(&self, dusk: bool) -> Option<Packet> {
         let mut edits = self.edits.write().unwrap();
@@ -335,9 +360,9 @@ impl LoadedWorld {
         Some(self.clock_update(&mut edits))
     }
     fn clock_update(&self, edits: &mut WorldEdits) -> Packet {
-        edits.phase_revision = edits.revision;
+        edits.clock_revision = edits.revision;
         let mut data = self.data.clone();
-        edits.clock.apply(&mut data);
+        edits.apply_clock(&mut data);
         Packet::WorldData(Box::new(data))
     }
     pub fn section_at([x, y]: [i16; 2]) -> [u16; 2] {
@@ -470,7 +495,7 @@ impl LoadedWorld {
         if width <= 20 || surface <= 10 {
             return Vec::new();
         }
-        let density = if self.data.rain > 0. {
+        let density = if edits.rain.intensity() > 0. {
             0.000045
         } else {
             0.00003
@@ -628,9 +653,9 @@ impl LoadedWorld {
         out: &mut BytesMut,
     ) -> Result<(), ProtocolError> {
         let edits = self.edits.read().unwrap();
-        if edits.phase_revision > since {
+        if edits.clock_revision > since {
             let mut data = self.data.clone();
-            edits.clock.apply(&mut data);
+            edits.apply_clock(&mut data);
             out.extend_from_slice(&Packet::WorldData(Box::new(data)).encode()?);
         }
         if edits.banner_revision > since {
@@ -1061,5 +1086,48 @@ mod tests {
         assert_eq!(team, initial_sections(&data, [410, 465], 1));
         assert_eq!(team.len(), 30);
         assert_eq!(team.last(), Some(&[5, 5]));
+    }
+    #[test]
+    fn rain_countdown_survives_a_checkpoint_before_expiration() -> Result<(), Error> {
+        let source = World::parse(include_bytes!("../../../docs/fixtures/entry-326.wld").to_vec())?;
+        let rain = terraria_world::RainState {
+            raining: true,
+            remaining: 12,
+            intensity: 0.6,
+        };
+        let source = source.checkpoint_with_world_changes(
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            SavedWorldChanges {
+                rain: Some(rain),
+                ..SavedWorldChanges::default()
+            },
+        )?;
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("rain.wld");
+        source.save(&path)?;
+        let world = LoadedWorld::new(source)?;
+        for _ in 0..5 {
+            assert_eq!(world.advance_time(), (None, None));
+        }
+        assert!(world.save_changes(&path, &mut Checkpoint::default())?);
+        let saved = World::load(&path)?;
+        assert_eq!(
+            saved.join_state()?.rain,
+            terraria_world::RainState {
+                remaining: 7,
+                ..rain
+            }
+        );
+        let world = LoadedWorld::new(saved)?;
+        for _ in 0..6 {
+            assert_eq!(world.advance_time(), (None, None));
+        }
+        let (Some(Packet::WorldData(info)), None) = world.advance_time() else {
+            panic!("rain expiration did not broadcast a world-data update");
+        };
+        assert_eq!(info.rain, 0.);
+        Ok(())
     }
 }
