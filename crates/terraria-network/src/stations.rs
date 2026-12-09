@@ -1,5 +1,8 @@
-//! Frame layouts for the early crafting stations handled by the roster.
-use crate::terrain::{LoadedWorld, is_ground_cover, is_solid_floor};
+//! Frame layouts for crafting stations and other floor-mounted furniture.
+use crate::terrain::{
+    LoadedWorld, is_ground_cover, is_solid_floor,
+    pumps::{INLET, OUTLET},
+};
 use terraria_world::{Liquid, Tile};
 
 #[derive(Clone, Copy)]
@@ -7,6 +10,8 @@ pub(super) enum Station {
     Anvil,
     Furnace,
     WorkBench,
+    InletPump,
+    OutletPump,
 }
 
 pub(super) type Cells = Vec<([i16; 2], Tile)>;
@@ -25,6 +30,8 @@ impl Station {
             16 => Some(Self::Anvil),
             17 => Some(Self::Furnace),
             18 => Some(Self::WorkBench),
+            INLET => Some(Self::InletPump),
+            OUTLET => Some(Self::OutletPump),
             _ => None,
         }
     }
@@ -34,12 +41,15 @@ impl Station {
             Self::Anvil => 16,
             Self::Furnace => 17,
             Self::WorkBench => 18,
+            Self::InletPump => INLET,
+            Self::OutletPump => OUTLET,
         }
     }
 
     fn size(self) -> [i16; 2] {
         match self {
             Self::Furnace => [3, 2],
+            Self::InletPump | Self::OutletPump => [2, 2],
             _ => [2, 1],
         }
     }
@@ -54,6 +64,8 @@ impl Station {
             (Self::Anvil, 1) => Some(716),
             (Self::Furnace, 0) => Some(33),
             (Self::WorkBench, index) => WORK_BENCH_ITEMS.get(usize::try_from(index).ok()?).copied(),
+            (Self::InletPump, 0) => Some(581),
+            (Self::OutletPump, 0) => Some(582),
             _ => None,
         }
     }
@@ -61,6 +73,7 @@ impl Station {
     pub fn footprint(self, world: &LoadedWorld, anchor: [i16; 2]) -> Option<Cells> {
         let origin = match self {
             Self::Furnace => [anchor[0].checked_sub(1)?, anchor[1].checked_sub(1)?],
+            Self::InletPump | Self::OutletPump => [anchor[0], anchor[1].checked_sub(1)?],
             _ => anchor,
         };
         self.cells(world, origin)

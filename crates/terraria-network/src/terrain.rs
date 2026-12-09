@@ -2,6 +2,7 @@ mod banners;
 mod bestiary;
 mod housing;
 mod liquid_flow;
+pub(crate) mod pumps;
 pub(super) mod signs;
 pub(super) mod wiring;
 

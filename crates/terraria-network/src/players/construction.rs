@@ -3,10 +3,11 @@ use super::{BytesMut, Roster};
 use crate::platforms;
 use crate::terrain::{
     LoadedWorld, is_solid_floor,
+    pumps::{INLET, OUTLET},
     wiring::{ACTUATOR, SWITCH, WIRE_MASKS},
 };
 use std::collections::BTreeMap;
-use terraria_protocol::{Error, Packet};
+use terraria_protocol::{Error, LiquidUpdate, Packet};
 use terraria_world::Tile;
 
 pub(super) fn handles(action: u8) -> bool {
@@ -101,11 +102,32 @@ impl Roster {
         };
         // Group committed snapshots by subscription, but keep distant actuators in separate frames.
         let mut batches = BTreeMap::<_, BytesMut>::new();
+        let mut liquids = BTreeMap::<_, Vec<LiquidUpdate>>::new();
         for &(pos, tile) in &changes {
+            let section = LoadedWorld::section_at(pos);
+            if matches!(tile.block, Some(INLET | OUTLET)) {
+                let liquid = tile
+                    .liquid
+                    .or_else(|| world.tile(pos)?.liquid.map(|(kind, _)| (kind, 0)));
+                if let Some((kind, amount)) = liquid {
+                    liquids.entry(section).or_default().push(LiquidUpdate {
+                        position: pos,
+                        amount,
+                        kind,
+                    });
+                }
+            } else {
+                batches
+                    .entry(section)
+                    .or_default()
+                    .extend_from_slice(&LoadedWorld::tile_patch(pos, tile)?);
+            }
+        }
+        for (section, changes) in liquids {
             batches
-                .entry(LoadedWorld::section_at(pos))
+                .entry(section)
                 .or_default()
-                .extend_from_slice(&LoadedWorld::tile_patch(pos, tile)?);
+                .extend_from_slice(&Packet::LiquidBatch(changes).encode()?);
         }
         let click = Packet::HitSwitch(position).encode()?;
         world.commit_tiles(&changes, None);

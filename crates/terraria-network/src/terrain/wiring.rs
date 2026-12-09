@@ -1,5 +1,5 @@
 //! Resolve a bounded pulse through ordinary wires from a one-tile switch.
-use super::{LoadedWorld, WorldEdits, is_solid_floor};
+use super::{LoadedWorld, WorldEdits, is_solid_floor, pumps::PumpPulse};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use terraria_world::Tile;
 
@@ -32,10 +32,12 @@ impl LoadedWorld {
             }
             let mut visited = BTreeSet::from([origin]);
             let mut queue = VecDeque::from([(origin, switch)]);
+            let mut pumps = PumpPulse::default();
             while let Some((position, original)) = queue.pop_front() {
                 remaining = remaining.checked_sub(1)?;
                 if position != origin {
                     let tile = changes.get(&position).copied().unwrap_or(original);
+                    pumps.visit(position, tile, self, &edits);
                     if let Some(updated) = self.pulse_actuator(position, tile, &edits) {
                         if updated == original {
                             changes.remove(&position);
@@ -57,6 +59,7 @@ impl LoadedWorld {
                     }
                 }
             }
+            pumps.transfer(self, &edits, &mut changes);
         }
         Some(changes.into_iter().collect())
     }

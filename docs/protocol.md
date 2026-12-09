@@ -196,4 +196,6 @@ Actions 5/6, 10/11, 12/13 and 16/17 place and remove red, blue, green and yellow
 
 Packet 59 carries two i16 coordinates for a switch press. Rust resolves pulses from one-tile switches through adjacent ordinary wires of the same color. Each color can trigger a connected actuator once per press. Packet 17 action 19 toggles a single eligible actuator directly. The server sends the changed switch frame and actuator states in packet 20. A late join receives both from the section snapshots.
 
+A switch pulse also transfers liquid between connected inlet and outlet pumps, tiles 142 and 143. Each color collects up to 19 inlet cells and 19 outlet cells in footprint order, bottom row then top row. A cell accepts liquid up to 255 units if it is empty or contains the same kind. The server sends the committed amounts in net module 0. Packet 79 places a style-zero pump using the lower-left tile as the anchor. Mining a pump's occupied tile removes its whole footprint and recovers item 581 or 582 depending on its type.
+
 Platform placement uses packet 17 action 1 with tile type 19 and the material style byte. The style selects the frame row and recovered item. Packet 17 action 14 selects a stair direction for a platform. The server snapshots the edited platform and its reframed neighbors together and sends packet 20 updates to the affected sections.
