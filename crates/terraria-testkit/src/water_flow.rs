@@ -1,4 +1,4 @@
-//! Observe ordinary water draining across a section boundary after a tile edit.
+//! Observe open-channel flow and falling-liquid reactions after tile edits.
 use super::{
     Result,
     construction::edit,
@@ -11,36 +11,49 @@ use terraria_protocol::{LiquidUpdate, Packet};
 use terraria_world::{Liquid, Tile, World};
 use tokio::net::TcpStream;
 
-const SOURCE: [i16; 2] = [2199, 228];
-const GATE: [i16; 2] = [2199, 229];
-const BASIN: [[i16; 2]; 3] = [[2199, 233], [2200, 233], [2201, 233]];
-const MIX: [i16; 2] = [2210, 233];
-const MINE: [i16; 2] = [2214, 233];
+const SOURCE_Y: i16 = 228;
+const GATE_Y: i16 = 229;
+const BASIN_Y: i16 = 233;
+const CHANNELS: [(Liquid, i16); 4] = [
+    (Liquid::Water, 2199),
+    (Liquid::Lava, 2220),
+    (Liquid::Honey, 2230),
+    (Liquid::Shimmer, 2240),
+];
+const MIXES: [(i16, Liquid, Liquid, u16); 5] = [
+    (2210, Liquid::Water, Liquid::Lava, 56),
+    (2214, Liquid::Water, Liquid::Lava, 56),
+    (2250, Liquid::Water, Liquid::Honey, 229),
+    (2254, Liquid::Honey, Liquid::Lava, 230),
+    (2258, Liquid::Water, Liquid::Shimmer, 659),
+];
+const MINE: [i16; 2] = [MIXES[1].0, BASIN_Y];
 
 fn fixture() -> Result<World> {
     let world = World::parse(include_bytes!("../../../docs/fixtures/entry-326.wld").to_vec())?;
     let mut tile_edits = BTreeMap::new();
-    for x in 2197..=2203 {
-        for y in 226..=235 {
-            let point = [x, y];
-            let chute = x == SOURCE[0] && (228..233).contains(&y) && point != GATE;
-            let basin = BASIN.contains(&point);
-            let tile = Tile {
-                block: (!chute && !basin).then_some(1),
-                liquid: (point == SOURCE).then_some((Liquid::Water, 255)),
-                ..Tile::default()
-            };
-            tile_edits.insert(point, tile);
+    for (kind, column) in CHANNELS {
+        for x in column - 2..=column + 4 {
+            for y in 226..=235 {
+                let chute = x == column && (SOURCE_Y..BASIN_Y).contains(&y) && y != GATE_Y;
+                let basin = y == BASIN_Y && (column..=column + 2).contains(&x);
+                let tile = Tile {
+                    block: (!chute && !basin).then_some(1),
+                    liquid: ([x, y] == [column, SOURCE_Y]).then_some((kind, 255)),
+                    ..Tile::default()
+                };
+                tile_edits.insert([x, y], tile);
+            }
         }
     }
-    for [center, floor] in [MIX, MINE] {
-        for x in center - 1..=center + 1 {
-            for y in floor - 6..=floor + 1 {
-                let wall = x != center || y == floor - 6 || y == floor - 4 || y == floor + 1;
-                let liquid = if x == center && y == floor - 5 {
-                    Some((Liquid::Water, 255))
-                } else if [x, y] == [center, floor] {
-                    Some((Liquid::Lava, 255))
+    for (column, upper, lower, _) in MIXES {
+        for x in column - 1..=column + 1 {
+            for y in SOURCE_Y - 1..=BASIN_Y + 1 {
+                let wall = x != column || matches!(y, 227 | GATE_Y | 234);
+                let liquid = if [x, y] == [column, SOURCE_Y] {
+                    Some((upper, 255))
+                } else if [x, y] == [column, BASIN_Y] {
+                    Some((lower, 255))
                 } else {
                     None
                 };
@@ -49,7 +62,7 @@ fn fixture() -> Result<World> {
                     Tile {
                         block: wall.then_some(1),
                         liquid,
-                        ..Tile::default()
+                        ..Default::default()
                     },
                 );
             }
@@ -62,19 +75,7 @@ pub(super) fn prepare(directory: &Path) -> Result<()> {
     super::save_fixture(fixture()?, directory, "water-flow.wld")
 }
 
-fn settled(source: u8, amounts: [u8; 3]) -> bool {
-    source == 0 && amounts == [85; 3]
-}
-
-fn amount(tile: Tile) -> Option<u8> {
-    match tile.liquid {
-        Some((Liquid::Water, amount)) => Some(amount),
-        None => Some(0),
-        _ => None,
-    }
-}
-
-async fn observe_flow(socket: &mut TcpStream) -> Result<[u8; 3]> {
+async fn observe_flow(socket: &mut TcpStream, target_kind: Liquid, column: i16) -> Result<[u8; 3]> {
     let (mut source, mut basin) = (255, [0; 3]);
     while let Some(frame) = read_frame(socket).await? {
         if frame.id == 2 {
@@ -94,36 +95,36 @@ async fn observe_flow(socket: &mut TcpStream) -> Result<[u8; 3]> {
             kind,
         } in changes
         {
-            if kind != Liquid::Water {
+            if amount != 0 && kind != target_kind {
                 continue;
             }
-            if position == SOURCE {
+            if position == [column, SOURCE_Y] {
                 source = amount;
             }
-            if let Some(index) = BASIN.iter().position(|&cell| cell == position) {
-                basin[index] = amount;
+            if position[1] == BASIN_Y && (column..=column + 2).contains(&position[0]) {
+                basin[(position[0] - column) as usize] = amount;
             }
         }
-        if settled(source, basin) {
+        if source == 0 && basin == [85; 3] {
             return Ok(basin);
         }
     }
     Err("EOF while observing the draining reservoir".into())
 }
 
-async fn observe_obsidian(socket: &mut TcpStream, position: [i16; 2]) -> Result<()> {
+async fn observe_mixture(socket: &mut TcpStream, position: [i16; 2], block: u16) -> Result<()> {
     while let Some(frame) = read_frame(socket).await? {
         if frame.id == 2 {
             return Err("server disconnected a mixing observer".into());
         }
         if frame.id == 20
             && visible_tile(&[Packet::decode(&frame)?], position)
-                .is_some_and(|tile| tile.block == Some(56) && tile.liquid.is_none())
+                .is_some_and(|tile| tile.block == Some(block) && tile.liquid.is_none())
         {
             return Ok(());
         }
     }
-    Err("EOF while observing the new obsidian".into())
+    Err(format!("EOF while observing liquid reaction at {position:?}").into())
 }
 
 async fn observe_obsidian_item(socket: &mut TcpStream) -> Result<i16> {
@@ -145,15 +146,22 @@ async fn observe_obsidian_item(socket: &mut TcpStream) -> Result<i16> {
 pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<()> {
     let (mut editor, _, _, _) = join(addr, password).await?;
     let (mut observer, _, _, _) = join(addr, password).await?;
-    write_packet(&mut editor, &edit(4, GATE, 0)).await?;
-    let (a, b) = tokio::try_join!(observe_flow(&mut editor), observe_flow(&mut observer))?;
-    println!("Connected players saw the reservoir drain into the basin: {a:?}, {b:?}.");
-    for point @ [x, y] in [MIX, MINE] {
-        write_packet(&mut editor, &edit(4, [x, y - 4], 0)).await?;
-        tokio::try_join!(
-            observe_obsidian(&mut editor, point),
-            observe_obsidian(&mut observer, point)
+    for (kind, column) in CHANNELS {
+        write_packet(&mut editor, &edit(4, [column, GATE_Y], 0)).await?;
+        let (a, b) = tokio::try_join!(
+            observe_flow(&mut editor, kind, column),
+            observe_flow(&mut observer, kind, column)
         )?;
+        println!("{kind:?} settled to {a:?} and {b:?} on the connected sockets.");
+    }
+    for (column, upper, lower, block) in MIXES {
+        let point = [column, BASIN_Y];
+        write_packet(&mut editor, &edit(4, [column, GATE_Y], 0)).await?;
+        tokio::try_join!(
+            observe_mixture(&mut editor, point, block),
+            observe_mixture(&mut observer, point, block)
+        )?;
+        println!("{upper:?} above {lower:?} produced tile {block}.");
     }
     write_packet(&mut editor, &edit(0, MINE, 0)).await?;
     let (a, b) = tokio::try_join!(
@@ -168,22 +176,33 @@ pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<()> 
     );
     let mut entry = Vec::new();
     let (_late, _, _, _) = join_capturing(addr, password, &mut entry).await?;
-    let source = visible_tile(&entry, SOURCE).and_then(amount);
-    let basin = BASIN.map(|pos| {
-        visible_tile(&entry, pos)
-            .and_then(amount)
-            .unwrap_or_default()
-    });
-    if source != Some(0) || !settled(0, basin) {
-        return Err(
-            format!("late join missed settled water: source={source:?}, basin={basin:?}").into(),
-        );
-    }
-    for (point, block) in [(MIX, Some(56)), (MINE, None)] {
-        if visible_tile(&entry, point)
-            .is_none_or(|tile| tile.block != block || tile.liquid.is_some())
+    check_tiles(|position| {
+        visible_tile(&entry, position).ok_or("missing liquid fixture section".into())
+    })
+}
+
+fn check_tiles(mut tile_at: impl FnMut([i16; 2]) -> Result<Tile>) -> Result<()> {
+    for (kind, column) in CHANNELS {
+        if tile_at([column, SOURCE_Y])?.liquid.is_some()
+            || tile_at([column, GATE_Y])?.block.is_some()
         {
-            return Err(format!("late join missed the converted lava cell at {point:?}").into());
+            return Err(format!("{kind:?} reservoir did not drain through the open gate").into());
+        }
+        for x in column..=column + 2 {
+            let state = tile_at([x, BASIN_Y])?.liquid;
+            if state != Some((kind, 85)) {
+                return Err(format!("wrong {kind:?} basin state at {x}: {state:?}").into());
+            }
+        }
+    }
+    for (column, _, _, product) in MIXES {
+        let point = [column, BASIN_Y];
+        let expected = (point != MINE).then_some(product);
+        let tile = tile_at(point)?;
+        if tile.block != expected || tile.liquid.is_some() {
+            return Err(
+                format!("reaction at {point:?} had the wrong block or liquid: {tile:?}").into(),
+            );
         }
     }
     Ok(())
@@ -191,25 +210,8 @@ pub(super) async fn run(addr: SocketAddr, password: Option<&str>) -> Result<()> 
 
 pub(super) fn check_save(path: &Path) -> Result<()> {
     let world = World::load(path)?;
-    let tile = |[x, y]: [i16; 2]| world.tile(x as u32, y as u32);
-    let source = amount(tile(SOURCE)?);
-    let basin = [
-        amount(tile(BASIN[0])?).unwrap_or_default(),
-        amount(tile(BASIN[1])?).unwrap_or_default(),
-        amount(tile(BASIN[2])?).unwrap_or_default(),
-    ];
-    if source != Some(0) || tile(GATE)?.block.is_some() || !settled(0, basin) {
-        return Err(format!("unexpected saved water: source={source:?}, basin={basin:?}").into());
-    }
-    for (point, block) in [(MIX, Some(56)), (MINE, None)] {
-        let tile = tile(point)?;
-        if tile.block != block || tile.liquid.is_some() {
-            return Err(
-                format!("saved lava cell at {point:?} had the wrong block or liquid").into(),
-            );
-        }
-    }
-    println!("Reloaded basin amounts {basin:?}.");
+    check_tiles(|[x, y]| Ok(world.tile(x as u32, y as u32)?))?;
+    println!("Reloaded all four basins and five reaction sites.");
     Ok(())
 }
 
@@ -223,7 +225,7 @@ mod tests {
     };
 
     #[tokio::test]
-    async fn water_flow_and_obsidian_creation_are_shared_and_saved() -> Result<()> {
+    async fn four_liquids_flow_mix_and_persist() -> Result<()> {
         let world = fixture()?;
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("water-flow.wld");

@@ -603,7 +603,7 @@ impl Roster {
             }
         }
         if let Some(world) = self.world.clone() {
-            for (section, updates) in world.advance_water()? {
+            for (section, updates) in world.advance_liquids()? {
                 self.send_section_update(section, None, updates);
             }
             self.spawn_surface_enemy(&world)?;
@@ -1446,6 +1446,9 @@ fn resource(block: u16) -> Option<i16> {
         30 => 9,
         40 => 133,
         56 => 173,
+        229 => 1125,
+        230 => 1127,
+        659 => 5349,
         59 => 176,
         161 => 664,
         166..=169 => block as i16 + 533,

@@ -186,7 +186,7 @@ Packet 48 carries two i16 tile coordinates, an amount byte, and a liquid type by
 
 Net module 0 in packet 82 begins with a u16 entry count. Each entry has a packed little-endian u32 coordinate with x in the upper half and y in the lower half, then the amount and type bytes. Rust bounds the entry count by the frame and accepts the module from the server direction.
 
-Simulated flow sends a module 0 batch to each affected section, including zero amounts for drained cells. Obsidian formation also sends a packet 20 patch for the new block. Recent terrain and water changes share the same journal for join catch-up and saves.
+Simulated flow sends a module 0 batch to each affected section. A drained cell carries a zero amount and its previous liquid type. Obsidian, Honey Block, Crispy Honey Block and Aetherium formation send a packet 20 patch for the new block. Terrain and liquid changes share the same journal for join catch-up and saves.
 
 ## Hammering and wire edits
 
