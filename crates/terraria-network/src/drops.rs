@@ -2,18 +2,58 @@
 mod merging;
 mod motion;
 mod shimmer;
-use crate::item_rules::burns_in_lava;
+use crate::item_rules::{burns_in_lava, stack_limit};
 use crate::terrain::LoadedWorld;
 use bytes::{Bytes, BytesMut};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
 };
-use terraria_protocol::{DroppedItem, Error, ItemOwner, NEW_ITEM, Packet};
+use terraria_protocol::{DroppedItem, Equipment, Error, ItemOwner, NEW_ITEM, Packet};
 use terraria_world::Liquid;
 
 const UNOWNED: u8 = 255;
 const GRAB_DELAY: u32 = 100;
+
+pub(super) struct Collector {
+    position: [f32; 2],
+    open_slot: bool,
+    partial_stacks: BTreeSet<(i16, u8)>,
+}
+
+impl Collector {
+    pub fn new(position: [f32; 2], equipment: &BTreeMap<i16, Equipment>) -> Self {
+        let open_slot = equipment
+            .range(0..50)
+            .filter(|(_, item)| item.item > 0 && item.stack > 0)
+            .count()
+            < 50;
+        let partial_stacks = if open_slot {
+            BTreeSet::new()
+        } else {
+            equipment
+                .range(0..50)
+                .chain(equipment.range(54..58))
+                .filter_map(|(_, item)| {
+                    stack_limit(item.item)
+                        .is_some_and(|limit| item.stack > 0 && item.stack < limit)
+                        .then_some((item.item, item.prefix))
+                })
+                .collect()
+        };
+        Self {
+            position,
+            open_slot,
+            partial_stacks,
+        }
+    }
+
+    fn can_take(&self, item: DroppedItem) -> bool {
+        self.open_slot
+            || stack_limit(item.item).is_none()
+            || self.partial_stacks.contains(&(item.item, item.prefix))
+    }
+}
 fn ticks_left(end: Instant, now: Instant) -> u32 {
     (end.saturating_duration_since(now).as_secs_f64() * 60.0).ceil() as u32
 }
@@ -196,7 +236,7 @@ impl Drops {
         }
         updates
     }
-    pub fn refresh(&mut self, players: &BTreeMap<u8, [f32; 2]>) -> Vec<(Option<u8>, Packet)> {
+    pub fn refresh(&mut self, players: &BTreeMap<u8, Collector>) -> Vec<(Option<u8>, Packet)> {
         let now = Instant::now();
         let mut changes = Vec::new();
         for e in self.active.values_mut() {
@@ -208,11 +248,15 @@ impl Drops {
             let [x, y] = e.item.position;
             let nearest = players
                 .iter()
-                .filter(|(id, _)| {
+                .filter(|(id, player)| {
                     !shimmering
                         && (!delayed || (e.delayed_player != UNOWNED && **id != e.delayed_player))
+                        && player.can_take(e.item)
                 })
-                .map(|(&id, p)| (id, (p[0] - x).abs() + (p[1] - y).abs()))
+                .map(|(&id, player)| {
+                    let [px, py] = player.position;
+                    (id, (px - x).abs() + (py - y).abs())
+                })
                 .filter(|(_, d)| *d < 1920.0)
                 .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map_or(UNOWNED, |(id, _)| id);
@@ -261,12 +305,18 @@ mod tests {
         let Some(Packet::DroppedItem(i)) = drops.apply(0, request) else {
             panic!("missing stack")
         };
-        let players = BTreeMap::from([(0, [0.; 2]), (1, [40.; 2])]);
+        let collectors = |a, b| {
+            BTreeMap::from([
+                (0, Collector::new(a, &BTreeMap::new())),
+                (1, Collector::new(b, &BTreeMap::new())),
+            ])
+        };
+        let players = collectors([0.; 2], [40.; 2]);
         assert!(matches!(
             drops.refresh(&players).as_slice(),
             [(None, Packet::ItemOwner(ItemOwner { player: 0, .. }))]
         ));
-        let moved = BTreeMap::from([(0, [200.; 2]), (1, [0.; 2])]);
+        let moved = collectors([200.; 2], [0.; 2]);
         drops.active.get_mut(&i.slot).unwrap().reserved_until = Instant::now();
         assert_eq!(
             drops.refresh(&moved),

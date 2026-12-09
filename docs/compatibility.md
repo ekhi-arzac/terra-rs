@@ -144,6 +144,8 @@ The three-client `terraria-testkit stacking ADDR` probe passed against Rust and 
 
 Create isolated worlds with `terraria-testkit stacking-fixture NEW_DIR` and use their `stacking.wld` files. Rust uses the same verified material limits for ground merging and nearby chest quick-stack. The Rust regression also checks prefix and shimmer-state separation and a receiver that can reach another source after moving. Other item families, active shimmer transformations and emergency stacking under slot pressure remain open. Ground drops are session state.
 
+On the same fixture, the two-player `terraria-testkit pickup-capacity ADDR` probe passed on Rust and Terraria 1.4.6.2. A stone drop went to the farther player when the nearer player's 50 regular slots were full of dirt. Both clients saw the nearer player receive the next reservation after uploading a matching stone stack of 9,998. Filling that stack to 9,999 sent the following reservation back to the farther player. Rust applies the check to common materials with verified stack limits. Coins, ammunition, special pickups and Void Vault capacity need separate comparisons.
+
 ## Terraria 1.4.6 PC direct-IP
 
 The installed Steam 1.4.6 build uses `Terraria329`. Its dedicated server sends ServerInfo (163) on connection, and the client uploads PlayerPlatformInfo (164) after slot assignment. Headless tests reached spawn on both servers, checked rejection of the old greeting, and repeated the two-player resource scenario using copies of a world saved by 1.4.6. The Rust listener also loads existing release-326 worlds. The release-329 world header carries its no-spiders setting in bit 5 of the final WorldData progression byte. Platform identities and other crossplay transports remain outside this direct-IP update.
@@ -166,7 +168,7 @@ Rust also samples ordinary surface cells for natural forest growth. A regression
 
 A loopback test loads a section and immediately changes it, checks that the section snapshot arrives before its update, and confirms that a second player receives the current foreground block when subscribing. Both players place and break the same test wall and see the same full tile, including the foreground block. Two concurrent break requests create one wood-wall stack. A non-owner's removal attempt restores the stack on that socket, and the owner can then pick it up once. The terrain is checked again from disk after shutdown.
 
-Two headless clients also verified the wood-wall placement, break and single item drop on both the Rust listener and the installed official 1.4.6.1 dedicated server. Supported crafted walls include stone, wood, brick, glass and several biome woods. Naturally generated wall removal and inventory capacity checks are pending.
+Two headless clients also verified the wood-wall placement, break and single item drop on both the Rust listener and the installed official 1.4.6.1 dedicated server. Supported crafted walls include stone, wood, brick, glass and several biome woods. Naturally generated wall removal remains pending.
 
 ## Early crafting stations
 

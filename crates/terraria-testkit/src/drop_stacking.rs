@@ -6,7 +6,7 @@ use super::{
 };
 use std::{collections::BTreeMap, net::SocketAddr, path::Path};
 use terraria_network::write_packet;
-use terraria_protocol::{DroppedItem, Movement, NEW_ITEM, Packet};
+use terraria_protocol::{DroppedItem, Equipment, Movement, NEW_ITEM, Packet};
 use terraria_world::{Tile, World};
 use tokio::net::TcpStream;
 
@@ -156,6 +156,90 @@ pub(super) async fn run(address: SocketAddr, password: Option<&str>) -> Result<(
     Ok(())
 }
 
+pub(super) async fn pickup_capacity(address: SocketAddr, password: Option<&str>) -> Result<()> {
+    let (mut closest, close_slot, _, _) = join(address, password).await?;
+    let (mut further, far_slot, _, _) = join(address, password).await?;
+    for (peer, player, offset) in [
+        (&mut closest, close_slot, 24.),
+        (&mut further, far_slot, 120.),
+    ] {
+        write_packet(
+            peer,
+            &Packet::Movement(Movement {
+                player,
+                flags: [0; 4],
+                selected: 0,
+                position: [f32::from(LEFT) * 16. + offset, f32::from(FLOOR - 2) * 16.],
+                velocity: None,
+                mount: None,
+                return_points: None,
+                camera: None,
+            }),
+        )
+        .await?;
+        write_packet(peer, &Packet::Ping).await?;
+        observe(peer, &Packet::Ping).await?;
+    }
+
+    let equipment = |slot, item, stack| {
+        Packet::Equipment(Equipment {
+            player: close_slot,
+            slot,
+            item,
+            stack,
+            prefix: 0,
+            flags: 0,
+        })
+    };
+    for slot in 0..50 {
+        write_packet(&mut closest, &equipment(slot, 2, 9999)).await?;
+    }
+    let drop = spawn(&mut closest, 3, 5, 0., false).await?;
+    tokio::try_join!(
+        expect_owner(&mut closest, drop.slot, far_slot),
+        expect_owner(&mut further, drop.slot, far_slot),
+    )?;
+    write_packet(&mut further, &Packet::RemoveItem(drop.slot)).await?;
+    observe(&mut closest, &Packet::RemoveItem(drop.slot)).await?;
+
+    for (stack, expected) in [(9998, close_slot), (9999, far_slot)] {
+        write_packet(&mut closest, &equipment(10, 3, stack)).await?;
+        let drop = spawn(&mut closest, 3, 5, 0., false).await?;
+        tokio::try_join!(
+            expect_owner(&mut closest, drop.slot, expected),
+            expect_owner(&mut further, drop.slot, expected),
+        )?;
+        let (owner, observer) = if expected == close_slot {
+            (&mut closest, &mut further)
+        } else {
+            (&mut further, &mut closest)
+        };
+        write_packet(owner, &Packet::RemoveItem(drop.slot)).await?;
+        observe(observer, &Packet::RemoveItem(drop.slot)).await?;
+    }
+    println!("Both players saw the farther reservation when the nearby inventory was full.");
+    println!("One remaining space in a matching stack made the nearer player eligible again.");
+    Ok(())
+}
+
+async fn expect_owner(socket: &mut TcpStream, slot: i16, expected: u8) -> Result<()> {
+    loop {
+        if let Packet::ItemOwner(owner) = next(socket, 22).await?
+            && owner.slot == slot
+            && owner.player != 255
+        {
+            if owner.player != expected {
+                return Err(format!(
+                    "drop {slot} reserved for {}, expected {expected}",
+                    owner.player
+                )
+                .into());
+            }
+            return Ok(());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,6 +261,27 @@ mod tests {
             },
         ));
         timeout(Duration::from_secs(8), run(address, None)).await??;
+        stop.send(())
+            .map_err(|_| "server stopped before shutdown")?;
+        server.await??;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reservations_account_for_regular_inventory_capacity() -> Result<()> {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+        let address = listener.local_addr()?;
+        let (stop, closed) = oneshot::channel();
+        let server = tokio::spawn(terraria_network::serve(
+            listener,
+            3.try_into()?,
+            String::new(),
+            Some(fixture()?),
+            async {
+                let _ = closed.await;
+            },
+        ));
+        timeout(Duration::from_secs(8), pickup_capacity(address, None)).await??;
         stop.send(())
             .map_err(|_| "server stopped before shutdown")?;
         server.await??;

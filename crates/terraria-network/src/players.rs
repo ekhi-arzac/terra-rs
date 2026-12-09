@@ -272,7 +272,13 @@ impl Roster {
             .peers
             .iter()
             .filter(|(_, p)| p.out.is_some() && !p.dead)
-            .map(|(&id, p)| (id, p.movement.map_or(spawn, |m| m.position)))
+            .map(|(&id, p)| {
+                let position = p.movement.map_or(spawn, |m| m.position);
+                (
+                    id,
+                    crate::drops::Collector::new(position, &p.character.equipment),
+                )
+            })
             .collect();
         let mut bytes = BytesMut::new();
         let mut requests = BTreeMap::<u8, BytesMut>::new();

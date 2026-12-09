@@ -104,6 +104,8 @@ Crafting module 12 starts the upload with a 7-bit encoded ingredient count. Each
 
 The server combines unreserved matching ground stacks for supported materials within 30 pixels of Manhattan distance. It transfers from higher to lower item slots up to the item’s limit and weights the destination position and velocity by the transferred amount. It sends packet 21 for the destination followed by packet 21 for a remaining source or packet 151 for an emptied one.
 
+For materials with verified stack limits, new pickup reservations use the current inventory uploads from packet 5. An eligible receiver has a free slot in 0 through 49 or a matching item and prefix below its stack limit in slots 0 through 49 or 54 through 57. A live reservation keeps its existing timing and release handshake.
+
 The server also sends packet 151 when it destroys an eligible unreserved drop in lava. It retires the slot before broadcasting so later join snapshots omit the destroyed stack.
 
 For supported ore transformations, packet 21 updates the existing slot with the new item ID and the same count. Flag bit 2 carries the converted marker and a cooldown starting at 1.0. Entry snapshots use the current position and cooldown. Packet 22 can assign the transformed stack to a nearby player after its cooldown reaches zero.
